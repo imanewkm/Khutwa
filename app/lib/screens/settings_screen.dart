@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../constants/labels.dart';
 import '../services/settings_service.dart';
+import '../theme.dart';
 import '../widgets/contacts_editor.dart';
 
 /// Port of settings.html. All values persist to SharedPreferences.
@@ -17,10 +18,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final SettingsService s = SettingsService.instance;
   late final TextEditingController _whatsapp =
       TextEditingController(text: s.familyWhatsapp);
-
-  static const _purple = Color(0xFF8B5CF6);
-  static const _pink = Color(0xFFE879F9);
-  static const _text = Color(0xFFF0EAFF);
 
   @override
   void dispose() {
@@ -53,11 +50,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Directionality(
       textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
       child: Scaffold(
-        backgroundColor: const Color(0xFF0A0612),
+        backgroundColor: Brand.night,
         appBar: AppBar(
-          backgroundColor: const Color(0xFF0A0612),
-          foregroundColor: _text,
-          title: Text('⚙️ ${pick(lblSettings, lang)}'),
+          title: Text(pick(lblSettings, lang)),
         ),
         body: ListView(
           padding: const EdgeInsets.all(16),
@@ -79,9 +74,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 max: 1.3,
                 divisions: 6,
                 value: s.speechRate.clamp(0.7, 1.3),
-                activeColor: _pink,
                 label: _speedLabel,
-                semanticFormatterCallback: (_) => '${pick(lblSpeechSpeed, lang)}, $_speedLabel',
+                semanticFormatterCallback: (_) =>
+                    '${pick(lblSpeechSpeed, lang)}, $_speedLabel',
                 onChanged: (v) => setState(() => s.speechRate = v),
               ),
             ]),
@@ -91,9 +86,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 max: 1,
                 divisions: 10,
                 value: s.volume,
-                activeColor: _pink,
                 label: '${(s.volume * 100).round()}%',
-                semanticFormatterCallback: (v) => '${pick(lblVolume, lang)}, ${(v * 100).round()}%',
+                semanticFormatterCallback: (v) =>
+                    '${pick(lblVolume, lang)}, ${(v * 100).round()}%',
                 onChanged: (v) => setState(() => s.volume = v),
               ),
             ]),
@@ -106,7 +101,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   (v) => setState(() => s.highContrast = v)),
               Text(
                 pick(descAccessibility, lang),
-                style: const TextStyle(color: Color(0x99F0EAFF), fontSize: 12),
+                style: const TextStyle(
+                    color: Brand.muted, fontSize: Brand.minText),
               ),
             ]),
             _group('${pick(lblDetectionSensitivity, lang)}  ($_sensLabel)', [
@@ -115,28 +111,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 max: 3,
                 divisions: 2,
                 value: s.sensitivity.toDouble(),
-                activeColor: _pink,
                 label: _sensLabel,
-                semanticFormatterCallback: (_) => '${pick(lblDetectionSensitivity, lang)}, $_sensLabel',
+                semanticFormatterCallback: (_) =>
+                    '${pick(lblDetectionSensitivity, lang)}, $_sensLabel',
                 onChanged: (v) => setState(() => s.sensitivity = v.round()),
               ),
               Text(
                 pick(descSensitivity, lang),
-                style: const TextStyle(color: Color(0x99F0EAFF), fontSize: 12),
+                style: const TextStyle(
+                    color: Brand.muted, fontSize: Brand.minText),
               ),
               const SizedBox(height: 8),
               _toggle(pick(lblWarnUnknown, lang), s.announceUnknownObjects,
                   (v) => setState(() => s.announceUnknownObjects = v)),
               Text(
                 pick(descWarnUnknown, lang),
-                style: const TextStyle(color: Color(0x99F0EAFF), fontSize: 12),
+                style: const TextStyle(
+                    color: Brand.muted, fontSize: Brand.minText),
               ),
               const SizedBox(height: 8),
               _toggle(pick(lblDepthDistance, lang), s.depthEnabled,
                   (v) => setState(() => s.depthEnabled = v)),
               Text(
                 pick(descDepth, lang),
-                style: const TextStyle(color: Color(0x99F0EAFF), fontSize: 12),
+                style: const TextStyle(
+                    color: Brand.muted, fontSize: Brand.minText),
               ),
             ]),
             _group(pick(lblLocationServices, lang), [
@@ -144,7 +143,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   (v) => setState(() => s.gpsEnabled = v)),
               Text(
                 pick(descLocationSharing, lang),
-                style: const TextStyle(color: Color(0x99F0EAFF), fontSize: 12),
+                style: const TextStyle(
+                    color: Brand.muted, fontSize: Brand.minText),
               ),
             ]),
             _group(pick(lblCameraAutoStart, lang), [
@@ -154,7 +154,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             _group(pick(lblEmergencyContacts, lang), [
               Text(
                 pick(descEmergencyContacts, lang),
-                style: const TextStyle(color: Color(0x99F0EAFF), fontSize: 12),
+                style: const TextStyle(
+                    color: Brand.muted, fontSize: Brand.minText),
               ),
               const SizedBox(height: 12),
               const ContactsEditor(),
@@ -164,13 +165,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: 14),
               SizedBox(
                 width: double.infinity,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0x264CAF50),
-                    foregroundColor: const Color(0xFF4CAF50),
-                    side: const BorderSide(color: Color(0x664CAF50)),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
+                child: OutlinedButton.icon(
                   onPressed: _testCall,
                   icon: const Icon(Icons.phone),
                   label: Text(pick(lblTestCall, lang)),
@@ -181,11 +176,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: _text,
-                    side: const BorderSide(color: _purple),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
                   onPressed: () => Navigator.of(context).pop('practice'),
                   child: Text(pick(lblPractice, lang)),
                 ),
@@ -193,14 +183,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: 6),
               Text(
                 pick(descPractice, lang),
-                style: const TextStyle(color: Color(0x99F0EAFF), fontSize: 12),
+                style: const TextStyle(
+                    color: Brand.muted, fontSize: Brand.minText),
               ),
               const SizedBox(height: 14),
               _toggle(pick(lblConfirmSosToggle, lang), s.confirmSos,
                   (v) => setState(() => s.confirmSos = v)),
               Text(
                 pick(descConfirmSos, lang),
-                style: const TextStyle(color: Color(0x99F0EAFF), fontSize: 12),
+                style: const TextStyle(
+                    color: Brand.muted, fontSize: Brand.minText),
               ),
               const SizedBox(height: 14),
               _toggle(pick(lblCallFirstContact, lang), s.autoCallOnSos,
@@ -208,14 +200,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: 14),
               Text(
                 '${pick(lblLocationCheckIn, lang)} ${s.sosCheckInMinutes} ${pick(lblMinutesUnit, lang)}',
-                style: const TextStyle(color: _text, fontWeight: FontWeight.w500),
+                style: const TextStyle(
+                    color: Colors.white, fontWeight: FontWeight.w600),
               ),
               Slider(
                 min: 1,
                 max: 10,
                 divisions: 9,
                 value: s.sosCheckInMinutes.toDouble(),
-                activeColor: _pink,
                 label: '${s.sosCheckInMinutes} ${pick(lblMinutesUnit, lang)}',
                 semanticFormatterCallback: (v) =>
                     '${pick(lblLocationCheckIn, lang)} ${v.round()} ${pick(lblMinutesUnit, lang)}',
@@ -224,14 +216,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               Text(
                 pick(descCheckIn, lang),
-                style: const TextStyle(color: Color(0x99F0EAFF), fontSize: 12),
+                style: const TextStyle(
+                    color: Brand.muted, fontSize: Brand.minText),
               ),
             ]),
             _group(pick(lblAbout, lang), [
               Text(
                 pick(descAbout, lang),
                 style: const TextStyle(
-                    color: Color(0x99F0EAFF), fontSize: 13, height: 1.5),
+                    color: Brand.muted, fontSize: Brand.minText, height: 1.5),
               ),
             ]),
           ],
@@ -260,9 +253,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: const Color(0x148B5CF6),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0x338B5CF6)),
+        color: Brand.surface,
+        borderRadius: BorderRadius.circular(24),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -270,7 +262,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Text(
             title,
             style: const TextStyle(
-                color: _text, fontSize: 16, fontWeight: FontWeight.w500),
+                color: Colors.white,
+                fontSize: Brand.minText,
+                fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 12),
           ...children,
@@ -289,25 +283,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
         onTap: () => setState(() => s.lang = code),
         excludeSemantics: true,
         child: GestureDetector(
-        onTap: () => setState(() => s.lang = code),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: active ? const Color(0x59E879F9) : const Color(0x0DE879F9),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-                color: active ? _pink : const Color(0x4DE879F9), width: 2),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: active ? const Color(0xFFF0ABFC) : _text,
-              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+          onTap: () => setState(() => s.lang = code),
+          child: Container(
+            height: Brand.minTarget,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: active ? Brand.yellow : Brand.night,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                  color: active ? Brand.yellow : Brand.line, width: 2),
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: active ? Brand.night : Colors.white,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -320,33 +317,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
       onTap: () => onChanged(!value),
       excludeSemantics: true,
       child: GestureDetector(
-      onTap: () => onChanged(!value),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-        decoration: BoxDecoration(
-          color: value ? const Color(0x334CAF50) : const Color(0x0DE879F9),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-              color: value ? const Color(0x664CAF50) : const Color(0x4DE879F9),
-              width: 2),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Expanded(
-              child: Text(
-              label,
-              style: TextStyle(
-                  color: value ? const Color(0xFF4CAF50) : _text,
-                  fontWeight: FontWeight.w500),
+        onTap: () => onChanged(!value),
+        child: Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(minHeight: Brand.minTarget),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          decoration: BoxDecoration(
+            color: value ? Brand.yellow : Brand.night,
+            borderRadius: BorderRadius.circular(16),
+            border:
+                Border.all(color: value ? Brand.yellow : Brand.line, width: 2),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                      color: value ? Brand.night : Colors.white,
+                      fontWeight: FontWeight.w600),
+                ),
               ),
-            ),
-            if (value)
-              const Icon(Icons.check, color: Color(0xFF4CAF50), size: 20),
-          ],
+              const SizedBox(width: 12),
+              // On and off also differ by shape, not only by colour.
+              Icon(value ? Icons.check_circle : Icons.circle_outlined,
+                  color: value ? Brand.night : Colors.white, size: 30),
+            ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -359,27 +357,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(label,
-            style: const TextStyle(color: Color(0xBFF0EAFF), fontSize: 13)),
+            style:
+                const TextStyle(color: Brand.muted, fontSize: Brand.minText)),
         const SizedBox(height: 8),
         TextField(
           controller: ctrl,
           keyboardType: keyboard,
-          style: const TextStyle(color: _text),
+          style: const TextStyle(color: Colors.white),
           onChanged: onChanged,
-          decoration: InputDecoration(
-            hintText: hint,
-            hintStyle: const TextStyle(color: Color(0x66F0EAFF)),
-            filled: true,
-            fillColor: const Color(0x1A8B5CF6),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: const BorderSide(color: Color(0x4D8B5CF6)),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: const BorderSide(color: _purple),
-            ),
-          ),
+          decoration: InputDecoration(hintText: hint),
         ),
       ],
     );

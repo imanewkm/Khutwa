@@ -41,3 +41,12 @@ flutter:
     # is downloaded. Place yolov8n.tflite here (see README) for detection.
     - assets/models/
     - assets/audio/
+    - assets/fonts/OFL.txt
+  fonts:
+    - family: ReadexPro
+      fonts:
+        - asset: assets/fonts/ReadexPro-400.ttf
+        - asset: assets/fonts/ReadexPro-600.ttf
+          weight: 600
+        - asset: assets/fonts/ReadexPro-700.ttf
+          weight: 700

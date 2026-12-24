@@ -5,13 +5,11 @@ import 'package:latlong2/latlong.dart';
 import '../constants/labels.dart';
 import '../controller/app_controller.dart';
 import '../models/alert.dart';
+import '../theme.dart';
 
 /// Family dashboard — OpenStreetMap with last known position + alert log.
 class FamilyScreen extends StatelessWidget {
   const FamilyScreen({super.key});
-
-  static const _pink = Color(0xFFE879F9);
-  static const _text = Color(0xFFF0EAFF);
 
   @override
   Widget build(BuildContext context) {
@@ -22,13 +20,11 @@ class FamilyScreen extends StatelessWidget {
         final hasFix = c.gps.hasFix;
         final center = LatLng(c.gps.lat ?? 33.57, c.gps.lng ?? -7.59);
         return Scaffold(
-          backgroundColor: const Color(0xFF0A0612),
+          backgroundColor: Brand.night,
           appBar: AppBar(
-            backgroundColor: const Color(0xFF0A0612),
-            foregroundColor: _text,
             title: Text(pick(lblFamilyTracking, c.curLang)),
           ),
-          body: Column(
+          body: ListView(
             children: [
               SizedBox(
                 height: 280,
@@ -49,13 +45,11 @@ class FamilyScreen extends StatelessWidget {
                           child: Container(
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              gradient: const LinearGradient(
-                                colors: [Color(0xFF8B5CF6), _pink],
-                              ),
-                              border: Border.all(color: Colors.white, width: 3),
+                              color: Brand.yellow,
+                              border: Border.all(color: Brand.night, width: 3),
                             ),
                             child: const Icon(Icons.person,
-                                color: Colors.white, size: 22),
+                                color: Brand.night, size: 24),
                           ),
                         ),
                       ],
@@ -64,7 +58,7 @@ class FamilyScreen extends StatelessWidget {
                 ),
               ),
               _liveStatus(c, hasFix),
-              Expanded(child: _alertList(c.alerts.alerts, c.curLang)),
+              ..._alertList(c.alerts.alerts, c.curLang),
             ],
           ),
         );
@@ -80,25 +74,21 @@ class FamilyScreen extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
-      color: const Color(0x1A8B5CF6),
+      color: Brand.surface,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: hasFix ? const Color(0xFF4ADE80) : Colors.grey,
-                ),
-              ),
+              Icon(hasFix ? Icons.gps_fixed : Icons.gps_not_fixed,
+                  color: Colors.white),
               const SizedBox(width: 10),
-              Text(
+              Expanded(
+                  child: Text(
                 hasFix ? pick(lblOnline, lang) : pick(lblWaitingGps, lang),
-                style: const TextStyle(color: _text, fontWeight: FontWeight.w600),
-              ),
+                style: const TextStyle(
+                    color: Colors.white, fontWeight: FontWeight.w600),
+              )),
             ],
           ),
           const SizedBox(height: 8),
@@ -106,60 +96,64 @@ class FamilyScreen extends StatelessWidget {
             hasFix
                 ? 'Lat: ${c.gps.lat!.toStringAsFixed(5)}   Lng: ${c.gps.lng!.toStringAsFixed(5)}'
                 : pick(lblNoLocationYet, lang),
-            style: const TextStyle(color: _text, fontSize: 14),
+            style:
+                const TextStyle(color: Colors.white, fontSize: Brand.minText),
           ),
           Text('${pick(lblLastUpdate, lang)}: $age',
-              style: const TextStyle(color: Color(0x99F0EAFF), fontSize: 12)),
+              style:
+                  const TextStyle(color: Brand.muted, fontSize: Brand.minText)),
         ],
       ),
     );
   }
 
-  Widget _alertList(List<KhutwaAlert> alerts, String lang) {
+  List<Widget> _alertList(List<KhutwaAlert> alerts, String lang) {
     if (alerts.isEmpty) {
-      return Center(
-        child: Text(pick(lblNoAlertsYet, lang),
-            style: const TextStyle(color: Color(0x99F0EAFF))),
-      );
+      return [
+        Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(pick(lblNoAlertsYet, lang),
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Brand.muted)),
+        ),
+      ];
     }
-    final items = alerts.take(20).toList();
-    return ListView.builder(
-      padding: const EdgeInsets.all(16),
-      itemCount: items.length,
-      itemBuilder: (context, i) {
-        final a = items[i];
-        final loc = (a.lat != null && a.lng != null)
-            ? '📍 ${a.lat!.toStringAsFixed(5)}, ${a.lng!.toStringAsFixed(5)}'
-            : '';
-        return Container(
-          margin: const EdgeInsets.only(bottom: 10),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: const Color(0x14E879F9),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: const Color(0x40E879F9)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('🚨 ${a.message}',
+    return [
+      const SizedBox(height: 16),
+      for (final a in alerts.take(20)) _alertCard(a),
+    ];
+  }
+
+  Widget _alertCard(KhutwaAlert a) {
+    final loc = (a.lat != null && a.lng != null)
+        ? '${a.lat!.toStringAsFixed(5)}, ${a.lng!.toStringAsFixed(5)}'
+        : '';
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Brand.surface,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(a.message,
+              style: const TextStyle(
+                  color: Colors.white, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 4),
+          Text(_fmtTime(a.timestamp),
+              style:
+                  const TextStyle(color: Brand.muted, fontSize: Brand.minText)),
+          if (loc.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(loc,
                   style: const TextStyle(
-                      color: Color(0xFFF0ABFC), fontWeight: FontWeight.w500)),
-              const SizedBox(height: 4),
-              Text(_fmtTime(a.timestamp),
-                  style:
-                      const TextStyle(color: Color(0x99F0EAFF), fontSize: 12)),
-              if (loc.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(loc,
-                      style: const TextStyle(
-                          color: Color(0x99F0EAFF), fontSize: 12)),
-                ),
-            ],
-          ),
-        );
-      },
+                      color: Brand.muted, fontSize: Brand.minText)),
+            ),
+        ],
+      ),
     );
   }
 

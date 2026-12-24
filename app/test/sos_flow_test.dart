@@ -9,6 +9,8 @@ import 'package:khutwa/models/emergency_contact.dart';
 import 'package:khutwa/services/settings_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'fakes.dart';
+
 /// Runs the real controller with fake phone services and records every text and
 /// call it tries to make.
 void main() {
@@ -18,11 +20,6 @@ void main() {
   final failing = <String>{};
   late final AppController c;
 
-  void mock(String channel, Object? Function(MethodCall) reply) =>
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(
-              MethodChannel(channel), (call) async => reply(call));
-
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     await SettingsService.instance.init();
@@ -30,22 +27,8 @@ void main() {
       EmergencyContact(name: 'A', phone: '0612345678'),
       EmergencyContact(name: 'B', phone: '0687654321'),
     ];
-    mock('xyz.luan/audioplayers.global', (_) => null);
-    mock('xyz.luan/audioplayers.global/events', (_) => null);
-    mock('xyz.luan/audioplayers', (m) {
-      final id = (m.arguments as Map)['playerId'];
-      if (m.method == 'create') {
-        mock('xyz.luan/audioplayers/events/$id', (_) => null);
-      }
-      return null;
-    });
+    fakePhone();
     c = AppController.instance..curLang = 'en';
-    mock('flutter_tts', (m) => m.method.startsWith('get') ? <Object>[] : 1);
-    mock('plugin.csdcorp.com/speech_to_text', (_) => false);
-    mock('flutter.baseflow.com/permissions/methods', (m) =>
-        m.method == 'requestPermissions'
-            ? {for (final p in m.arguments as List) p: 1}
-            : 1);
     mock('com.khutwa.app/sms', (m) {
       final a = m.arguments as Map;
       texts.add('${a['phone']}: ${a['message']}');

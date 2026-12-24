@@ -2,3 +2,6 @@
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Raw screenshots; brand/screens.png is the published one
+brand/screens/

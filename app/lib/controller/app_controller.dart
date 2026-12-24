@@ -69,7 +69,8 @@ class AppController extends ChangeNotifier {
   bool get isRtl => curLang == 'ar';
   bool cameraOn = false;
   String statusText = '';
-  String? bannerText;
+  /// The obstacle being announced right now, or null.
+  Detection? hazard;
 
   /// True when a screen reader (TalkBack/VoiceOver) is active. Set from the UI's
   /// accessibility observer; used to give a spoken "your turn" cue that Khutwa's
@@ -699,14 +700,22 @@ class AppController extends ChangeNotifier {
     if (!_announcing) _drainQueue();
   }
 
+  void _clearHazard() {
+    if (hazard == null) return;
+    hazard = null;
+    notifyListeners();
+  }
+
   Future<void> _drainQueue() async {
     if (_sosActive || sosConfirming) {
       _queue.clear();
       _announcing = false;
+      _clearHazard();
       return;
     }
     if (_queue.isEmpty) {
       _announcing = false;
+      _clearHazard();
       if (state != AppState.idle && !_tts.isSpeaking) {
         await Future.delayed(const Duration(milliseconds: 600));
         _startListening();
@@ -715,7 +724,7 @@ class AppController extends ChangeNotifier {
     }
     _announcing = true;
     final d = _queue.removeAt(0);
-    bannerText = d.spokenFor(curLang);
+    hazard = d;
     notifyListeners();
     // Spatial earcon: stereo-panned by position, pitched by distance — conveys
     // where/how close before the spoken sentence finishes.
@@ -725,8 +734,7 @@ class AppController extends ChangeNotifier {
     // Urgency tiers: a close/very-close hazard fires a strong, distinct buzz
     // *before* the spoken sentence so the user reacts to the cue immediately,
     // not after a full sentence has finished playing.
-    final urgent = d.distance == 'very_close' || d.distance == 'close';
-    if (urgent) {
+    if (d.isNear) {
       _haptic(_Sfx.danger);
       await Future.delayed(const Duration(milliseconds: 150));
     } else {
@@ -1461,7 +1469,8 @@ class AppController extends ChangeNotifier {
           Vibration.vibrate(duration: 100);
           break;
         case _Sfx.alert:
-          Vibration.vibrate(pattern: [0, 200, 100, 200, 100, 200]);
+          // Long pulses: emergency.
+          Vibration.vibrate(pattern: [0, 500, 200, 500]);
           break;
         case _Sfx.countdown:
           Vibration.vibrate(duration: 120);
@@ -1470,8 +1479,8 @@ class AppController extends ChangeNotifier {
           Vibration.vibrate(duration: 30);
           break;
         case _Sfx.danger:
-          // Strong double buzz — felt clearly before the spoken warning.
-          Vibration.vibrate(pattern: [0, 180, 70, 180]);
+          // Three short pulses, felt before the spoken warning.
+          Vibration.vibrate(pattern: [0, 100, 70, 100, 70, 100]);
           break;
         case _Sfx.ready:
           Vibration.vibrate(duration: 20);

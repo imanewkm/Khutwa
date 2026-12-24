@@ -23,6 +23,8 @@ class Detection {
     required this.spoken,
   });
 
+  bool get isNear => distance == 'very_close' || distance == 'close';
+
   String spokenFor(String lang) => spoken[lang] ?? spoken['fr'] ?? label;
 }
 

@@ -27,7 +27,7 @@ class AlertService {
   Future<void> _initNotifications() async {
     if (_notifInit) return;
     try {
-      const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+      const android = AndroidInitializationSettings('ic_stat_khutwa');
       const settings = InitializationSettings(android: android);
       await _notifications.initialize(settings);
       _notifInit = true;

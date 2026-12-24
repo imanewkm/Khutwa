@@ -5,6 +5,7 @@ import '../constants/labels.dart';
 import '../constants/phone.dart';
 import '../models/emergency_contact.dart';
 import '../services/settings_service.dart';
+import '../theme.dart';
 
 /// Reusable editor for the list of emergency contacts. Persists to
 /// [SettingsService.emergencyContacts] on every change and reports — via
@@ -34,10 +35,6 @@ class _ContactsEditorState extends State<ContactsEditor> {
   final SettingsService s = SettingsService.instance;
   late List<_Ctrls> _items;
 
-  static const _purple = Color(0xFF8B5CF6);
-  static const _pink = Color(0xFFE879F9);
-  static const _text = Color(0xFFF0EAFF);
-
   @override
   void initState() {
     super.initState();
@@ -56,8 +53,7 @@ class _ContactsEditorState extends State<ContactsEditor> {
     super.dispose();
   }
 
-  void _notify() =>
-      widget.onChanged
+  void _notify() => widget.onChanged
       ?.call(_items.any((c) => normalizePhone(c.phone.text) != null));
 
   void _save() {
@@ -71,7 +67,8 @@ class _ContactsEditorState extends State<ContactsEditor> {
   }
 
   void _add() {
-    setState(() => _items.add(_Ctrls(const EmergencyContact(name: '', phone: ''))));
+    setState(
+        () => _items.add(_Ctrls(const EmergencyContact(name: '', phone: ''))));
   }
 
   void _remove(int i) {
@@ -95,9 +92,9 @@ class _ContactsEditorState extends State<ContactsEditor> {
           alignment: AlignmentDirectional.centerStart,
           child: TextButton.icon(
             onPressed: _add,
-            icon: const Icon(Icons.add, color: _pink),
+            icon: const Icon(Icons.add, color: Brand.yellow),
             label: Text(pick(lblAddContact, s.lang),
-                style: const TextStyle(color: _pink)),
+                style: const TextStyle(color: Brand.yellow)),
           ),
         ),
       ],
@@ -110,9 +107,8 @@ class _ContactsEditorState extends State<ContactsEditor> {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0x0DE879F9),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0x33E879F9)),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Brand.line, width: 2),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -120,14 +116,15 @@ class _ContactsEditorState extends State<ContactsEditor> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('${pick(lblContact, s.lang)} ${i + 1}',
-                  style: const TextStyle(
-                      color: Color(0xBFF0EAFF), fontWeight: FontWeight.w600)),
+              Expanded(
+                  child: Text('${pick(lblContact, s.lang)} ${i + 1}',
+                      style: const TextStyle(
+                          color: Brand.muted, fontWeight: FontWeight.w600))),
               IconButton(
                 tooltip: '${pick(lblDeleteContact, s.lang)} ${i + 1}',
                 onPressed: () => _remove(i),
                 icon: const Icon(Icons.delete_outline,
-                    color: Color(0xFFEF4444), size: 24),
+                    color: Colors.white, size: 30),
               ),
             ],
           ),
@@ -139,19 +136,16 @@ class _ContactsEditorState extends State<ContactsEditor> {
             alignment: AlignmentDirectional.centerStart,
             child: OutlinedButton.icon(
               onPressed: () => _pickFromContacts(i),
-              icon: const Icon(Icons.contacts_outlined, color: _pink, size: 18),
+              icon: const Icon(Icons.contacts_outlined,
+                  color: Brand.yellow, size: 18),
               label: Text(pick(lblPickFromContacts, s.lang),
-                  style: const TextStyle(color: _pink)),
-              style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: Color(0x4DE879F9)),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              ),
+                  style: const TextStyle(color: Brand.yellow)),
             ),
           ),
           const SizedBox(height: 6),
           Text(pick(lblOrEnterManually, s.lang),
-              style: const TextStyle(color: Color(0x66F0EAFF), fontSize: 12)),
+              style:
+                  const TextStyle(color: Brand.muted, fontSize: Brand.minText)),
           const SizedBox(height: 6),
           _field(pick(lblPhoneNumber, s.lang), c.phone, TextInputType.phone,
               '+212 6 12 34 56 78',
@@ -226,9 +220,9 @@ class _ContactsEditorState extends State<ContactsEditor> {
     return showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1A1430),
+        backgroundColor: Brand.surface,
         title: Text(pick(lblChooseNumber, s.lang),
-            style: const TextStyle(color: _text)),
+            style: const TextStyle(color: Colors.white)),
         content: SizedBox(
           width: double.maxFinite,
           child: ListView(
@@ -236,12 +230,12 @@ class _ContactsEditorState extends State<ContactsEditor> {
             children: [
               for (final p in phones)
                 ListTile(
-                  title:
-                      Text(p.number, style: const TextStyle(color: _text)),
+                  title: Text(p.number,
+                      style: const TextStyle(color: Colors.white)),
                   subtitle: p.label.name.isEmpty
                       ? null
                       : Text(p.label.name,
-                          style: const TextStyle(color: Color(0x99F0EAFF))),
+                          style: const TextStyle(color: Brand.muted)),
                   onTap: () => Navigator.of(ctx).pop(p.number),
                 ),
             ],
@@ -256,40 +250,28 @@ class _ContactsEditorState extends State<ContactsEditor> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  Widget _field(String label, TextEditingController ctrl, TextInputType kb,
-      String hint, {String? error}) {
+  Widget _field(
+      String label, TextEditingController ctrl, TextInputType kb, String hint,
+      {String? error}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         ExcludeSemantics(
           child: Text(label,
-              style: const TextStyle(color: Color(0xBFF0EAFF), fontSize: 13)),
+              style:
+                  const TextStyle(color: Brand.muted, fontSize: Brand.minText)),
         ),
         const SizedBox(height: 8),
         Semantics(
           label: label,
           child: TextField(
-          controller: ctrl,
-          keyboardType: kb,
-          style: const TextStyle(color: _text),
-          onChanged: (_) => setState(_save),
-          decoration: InputDecoration(
-            hintText: hint,
-            errorText: error,
-            errorMaxLines: 3,
-            hintStyle: const TextStyle(color: Color(0x66F0EAFF)),
-            filled: true,
-            fillColor: const Color(0x1A8B5CF6),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: const BorderSide(color: Color(0x4D8B5CF6)),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: const BorderSide(color: _purple),
-            ),
+            controller: ctrl,
+            keyboardType: kb,
+            style: const TextStyle(color: Colors.white),
+            onChanged: (_) => setState(_save),
+            decoration: InputDecoration(
+                hintText: hint, errorText: error, errorMaxLines: 3),
           ),
-        ),
         ),
       ],
     );

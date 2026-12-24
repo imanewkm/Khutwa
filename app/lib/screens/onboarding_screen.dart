@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../constants/labels.dart';
 import '../services/settings_service.dart';
 import '../services/tts_service.dart';
+import '../theme.dart';
 import '../widgets/contacts_editor.dart';
+import '../widgets/khutwa_mark.dart';
 
 /// First-run setup: the user must add at least one emergency contact before the
 /// assistant starts. Spoken on open for accessibility; contacts persist so this
@@ -19,10 +21,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final SettingsService s = SettingsService.instance;
   final TtsService _tts = TtsService();
   bool _hasContact = false;
-
-  static const _purple = Color(0xFF8B5CF6);
-  static const _pink = Color(0xFFE879F9);
-  static const _text = Color(0xFFF0EAFF);
 
   String get _lang => s.lang;
 
@@ -75,10 +73,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     return Directionality(
       textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
       child: Scaffold(
-        backgroundColor: const Color(0xFF0A0612),
+        backgroundColor: Brand.night,
         appBar: AppBar(
-          backgroundColor: const Color(0xFF0A0612),
-          foregroundColor: _text,
           automaticallyImplyLeading: false,
           title: Text(pick(lblOnboardTitle, _lang)),
         ),
@@ -86,30 +82,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           padding: const EdgeInsets.all(20),
           children: [
             const SizedBox(height: 8),
-            const Icon(Icons.contact_emergency, color: _pink, size: 56),
-            const SizedBox(height: 16),
-            const Text(
-              'KHUTWA',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: _text,
-                fontSize: 26,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 4,
-              ),
-            ),
-            const SizedBox(height: 16),
+            KhutwaLogo(name: pick(lblAppName, _lang)),
+            const SizedBox(height: 24),
             Text(
               pick(lblOnboardIntro, _lang),
-              style: const TextStyle(color: Color(0xCCF0EAFF), fontSize: 15, height: 1.5),
+              style: const TextStyle(
+                  color: Brand.muted, fontSize: Brand.minText, height: 1.5),
             ),
             const SizedBox(height: 24),
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: const Color(0x148B5CF6),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0x338B5CF6)),
+                color: Brand.surface,
+                borderRadius: BorderRadius.circular(24),
               ),
               child: ContactsEditor(
                 onChanged: (has) => setState(() => _hasContact = has),
@@ -118,16 +103,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             const SizedBox(height: 24),
             SizedBox(
               width: double.infinity,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _hasContact ? _purple : const Color(0x33FFFFFF),
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: _hasContact ? Brand.yellow : Brand.muted,
                 ),
                 onPressed: _continue,
                 child: Text(
                   pick(lblContinue, _lang),
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                  style: const TextStyle(
+                      fontSize: 22, fontWeight: FontWeight.w700),
                 ),
               ),
             ),

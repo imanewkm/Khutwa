@@ -96,123 +96,49 @@ const Map<String, Map<String, String>> ui = {
 
 String t(String lang, String key) => ui[lang]?[key] ?? ui['fr']![key] ?? '';
 
-bool _isVowel(String c) => 'aeiouAEIOU'.contains(c);
 
 /// Single-object spoken alert — port of _build_spoken (returns all languages).
-Map<String, String> buildSpoken(String label, String distKey, String posKey) {
-  final out = <String, String>{};
-  for (final lang in kLangs) {
-    final obj = labels[label]?[lang] ?? label;
-    final pos = posLabels[posKey]?[lang] ?? '';
-    if (lang == 'fr') {
-      switch (distKey) {
-        case 'very_close':
-          out[lang] = 'Attention : $obj très proche $pos. Arrêtez-vous ou bougez.';
-          break;
-        case 'close':
-          out[lang] = '$obj à 1 mètre $pos. Vous pouvez marcher, restez prudent.';
-          break;
-        case 'medium':
-          out[lang] = '$obj à 2-4 mètres $pos. Vous pouvez marcher librement.';
-          break;
-        default:
-          out[lang] = '$obj au loin $pos. Pas de danger immédiat.';
-      }
-    } else if (lang == 'en') {
-      final article = (obj.isNotEmpty && _isVowel(obj[0])) ? 'An' : 'A';
-      switch (distKey) {
-        case 'very_close':
-          out[lang] =
-              'Caution: ${article.toLowerCase()} $obj very close $pos. Stop or move away.';
-          break;
-        case 'close':
-          out[lang] = '$article $obj at 1 meter $pos. Safe to walk, stay alert.';
-          break;
-        case 'medium':
-          out[lang] =
-              '$article $obj at 2 to 4 meters $pos. You can walk freely.';
-          break;
-        default:
-          out[lang] = '$article $obj far away $pos. No immediate danger.';
-      }
-    } else {
-      switch (distKey) {
-        case 'very_close':
-          out[lang] = 'تنبيه: $obj قريب جداً $pos. توقف أو تحرك بعيداً.';
-          break;
-        case 'close':
-          out[lang] = '$obj على متر واحد $pos. آمن للمشي، بقَ حذراً.';
-          break;
-        case 'medium':
-          out[lang] = '$obj على بعد 2 إلى 4 أمتار $pos. يمكنك المشي بحرية.';
-          break;
-        default:
-          out[lang] = '$obj بعيد $pos. لا يوجد خطر فوري.';
-      }
-    }
-  }
-  return out;
-}
+Map<String, String> buildSpoken(String label, String distKey, String posKey) =>
+    buildGroupedSpoken([label], distKey, posKey);
 
 /// Grouped (multiple objects, same distance+position) — port of
 /// _build_grouped_spoken.
 Map<String, String> buildGroupedSpoken(
     List<String> groupLabels, String distKey, String posKey) {
-  final out = <String, String>{};
-  for (final lang in kLangs) {
-    final objList = groupLabels.map((l) => labels[l]?[lang] ?? l).toList();
-    final pos = posLabels[posKey]?[lang] ?? '';
-    if (lang == 'en') {
-      final objStr = objList.length > 1 ? objList.join(' and ') : objList[0];
-      final article =
-          (objList[0].isNotEmpty && _isVowel(objList[0][0])) ? 'An' : 'A';
-      switch (distKey) {
-        case 'very_close':
-          out[lang] = 'Multiple obstacles: $objStr very close $pos. Stop immediately.';
-          break;
-        case 'close':
-          out[lang] = '$article $objStr $pos at 1 meter. Walk carefully.';
-          break;
-        case 'medium':
-          out[lang] = '$article $objStr $pos at 2 to 4 meters. Path is clear.';
-          break;
-        default:
-          out[lang] = '$article $objStr $pos in the distance.';
-      }
-    } else if (lang == 'fr') {
-      final objStr = objList.join(' et ');
-      switch (distKey) {
-        case 'very_close':
-          out[lang] =
-              'Plusieurs obstacles: $objStr très proches $pos. Arrêtez-vous immédiatement.';
-          break;
-        case 'close':
-          out[lang] = '$objStr $pos à 1 mètre. Marchez prudemment.';
-          break;
-        case 'medium':
-          out[lang] = '$objStr $pos à 2-4 mètres. Le chemin est libre.';
-          break;
-        default:
-          out[lang] = '$objStr $pos au loin.';
-      }
-    } else {
-      final objStr = objList.join(' و');
-      switch (distKey) {
-        case 'very_close':
-          out[lang] = 'عوائق متعددة: $objStr قريبة جداً $pos. توقف فوراً.';
-          break;
-        case 'close':
-          out[lang] = '$objStr $pos على متر واحد. امش بحذر.';
-          break;
-        case 'medium':
-          out[lang] = '$objStr $pos على 2 إلى 4 أمتار. المسار واضح.';
-          break;
-        default:
-          out[lang] = '$objStr $pos في البعيد.';
-      }
-    }
-  }
-  return out;
+  final many = groupLabels.length > 1;
+  String join(String lang, String and) =>
+      groupLabels.map((l) => labels[l]?[lang] ?? l).join(and);
+  String pos(String lang) => posLabels[posKey]?[lang] ?? '';
+  // What and where come first, then the distance (always an estimate). Never say
+  // the way is safe or clear: the model can miss obstacles.
+  final (fr, en, ar) = switch (distKey) {
+    'very_close' => (
+        'très proche. Arrêtez-vous.',
+        'very close. Stop.',
+        'قريب جداً. توقف.'
+      ),
+    'close' => (
+        'à environ 1 mètre. Ralentissez.',
+        'about 1 meter away. Slow down.',
+        'على بعد متر تقريباً. أبطئ.'
+      ),
+    'medium' => (
+        'à environ 2 à 4 mètres.',
+        'about 2 to 4 meters away.',
+        'على بعد 2 إلى 4 أمتار تقريباً.'
+      ),
+    _ => ('au loin.', 'far away.', 'بعيد.'),
+  };
+  final (pFr, pEn, pAr) = distKey != 'very_close'
+      ? ('', '', '')
+      : many
+          ? ('Plusieurs obstacles : ', 'Multiple obstacles: ', 'عوائق متعددة: ')
+          : ('Attention : ', 'Caution: ', 'تنبيه: ');
+  return {
+    'fr': '$pFr${join('fr', ' et ')} ${pos('fr')}, $fr',
+    'en': '$pEn${join('en', ' and ')} ${pos('en')}, $en',
+    'ar': '$pAr${join('ar', ' و')} ${pos('ar')}، $ar',
+  };
 }
 
 /// Traffic-light state announcement (red/green/yellow). Heuristic colour only.
@@ -226,9 +152,9 @@ Map<String, String> buildTrafficLightSpoken(String state) {
       );
     case 'green':
       return _m(
-        'Feu vert. Vous pouvez traverser, restez prudent.',
-        'Green light. You may cross, stay alert.',
-        'إشارة خضراء. يمكنك العبور، ابقَ حذراً.',
+        'Feu vert détecté. Vérifiez avant de traverser.',
+        'Green light detected. Check before you cross.',
+        'رُصدت إشارة خضراء. تأكد قبل العبور.',
       );
     default: // yellow
       return _m(
@@ -337,9 +263,9 @@ final Map<String, String> msgOpenCameraToSee = _m(
 );
 
 final Map<String, String> msgNothingSeen = _m(
-  "Je ne vois rien en ce moment. C'est clair devant vous.",
-  "I don't see anything right now. It's clear ahead.",
-  'لا أرى شيئاً الآن. الطريق خالي أمامك.',
+  "Je ne détecte rien en ce moment, mais je peux manquer un obstacle. Restez prudent.",
+  "I don't detect anything right now, but I can miss obstacles. Stay careful.",
+  'لا أكتشف شيئاً الآن، لكن قد يفوتني عائق. ابقَ حذراً.',
 );
 
 final Map<String, String> msgOpeningSettings = _m(
@@ -758,6 +684,21 @@ final Map<String, String> lblNoNumberForContact = _m(
 // Home screen
 final Map<String, String> lblFamily = _m('Famille', 'Family', 'العائلة');
 final Map<String, String> lblCamera = _m('Caméra', 'Camera', 'الكاميرا');
+final Map<String, String> lblAppName = _m('Khutwa', 'Khutwa', 'خطوة');
+final Map<String, String> lblCameraOn =
+    _m('Caméra active', 'Camera on', 'الكاميرا تعمل');
+final Map<String, String> lblCameraOff =
+    _m('Caméra arrêtée', 'Camera off', 'الكاميرا متوقفة');
+final Map<String, String> lblTapAndSpeak =
+    _m('Touchez et parlez', 'Tap and speak', 'المس وتحدث');
+final Map<String, String> hintSayOpenCamera = _m(
+    'Dites « ouvre caméra » pour détecter les obstacles.',
+    'Say “open camera” to detect obstacles.',
+    'قل «افتح الكاميرا» لكشف العوائق.');
+final Map<String, String> hintSayWhatSee = _m(
+    "Dites « qu'est-ce que tu vois » pour décrire la scène.",
+    'Say “what do you see” to describe the scene.',
+    'قل «ماذا ترى» لوصف المشهد.');
 final Map<String, String> lblMicrophone =
     _m('Microphone Khutwa', 'Khutwa microphone', 'ميكروفون خطوة');
 final Map<String, String> hintOrbListening = _m('Écoute en cours. Activez pour arrêter.',
@@ -770,10 +711,26 @@ final Map<String, String> lblSosButton = _m(
     "Urgence SOS. Un appui long n'importe où envoie aussi un SOS.",
     'SOS Emergency. Long-press anywhere also sends an SOS.',
     'استغاثة SOS. الضغط المطوّل في أي مكان يرسل استغاثة أيضاً.');
-final Map<String, String> lblTapToSendSos = _m('TOUCHEZ ICI\nPOUR ENVOYER LE SOS',
-    'TAP HERE\nTO SEND THE SOS NOW', 'المس هنا\nلإرسال الاستغاثة الآن');
+final Map<String, String> lblTapToSendSos = _m(
+  "Touchez ici pour l'envoyer maintenant. Sans réponse, il part tout seul.",
+  'Tap here to send it now. It sends by itself if you do nothing.',
+  'المس هنا للإرسال الآن. سيُرسل تلقائياً إن لم تفعل شيئاً.',
+);
+String sosCountdownTitle(String lang, int contacts) => switch (lang) {
+      _ when contacts == 0 => pick(lblNoContactSet, lang),
+      'ar' => 'إرسال استغاثة إلى جهات الاتصال ($contacts)',
+      'en' => 'Sending SOS to $contacts contact${contacts > 1 ? 's' : ''}',
+      _ => 'Envoi du SOS à $contacts contact${contacts > 1 ? 's' : ''}',
+    };
+final Map<String, String> lblNoContactSet = _m("Aucun contact d'urgence",
+    'No emergency contact set', 'لا توجد جهة اتصال للطوارئ');
+final Map<String, String> lblTapToFinishPractice = _m(
+  "Touchez ici pour simuler l'envoi.",
+  'Tap here to pretend to send it.',
+  'المس هنا لمحاكاة الإرسال.',
+);
 final Map<String, String> lblCancelSos =
-    _m('ANNULER', 'CANCEL', 'إلغاء');
+    _m('Annuler', 'Cancel', 'إلغاء');
 final Map<String, String> lblSosCountdown = _m(
   "Alerte d'urgence en cours. Touchez pour l'envoyer maintenant. Elle partira toute seule si vous ne faites rien. Le bouton annuler est en bas de l'écran.",
   'Emergency alert pending. Tap to send it now. It will be sent automatically if you do nothing. The cancel button is at the bottom of the screen.',
@@ -914,8 +871,8 @@ final Map<String, String> descPractice = _m(
   'تدرب على خطوات الاستغاثة. لا تُرسل أي رسالة ولا يُتصل بأحد.',
 );
 final Map<String, String> lblPracticeBanner = _m(
-    "ENTRAÎNEMENT\nRien ne sera envoyé",
-    'PRACTICE\nNothing will be sent',
+    "Entraînement\nRien ne sera envoyé",
+    'Practice\nNothing will be sent',
     'تدريب\nلن يُرسل أي شيء');
 final Map<String, String> msgPracticePrompt = _m(
   "Entraînement. Rien ne sera envoyé. Dites non pour annuler, ou oui pour envoyer. Pour une vraie urgence, dites danger.",

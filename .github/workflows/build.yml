@@ -37,9 +37,9 @@ jobs:
           # The project limits are set for a small laptop; this machine has more memory.
           mkdir -p ~/.gradle
           echo 'org.gradle.jvmargs=-Xmx5G -XX:MaxMetaspaceSize=1G' > ~/.gradle/gradle.properties
-          flutter build apk --debug --target-platform android-arm64
+          flutter build apk --release --target-platform android-arm64
       - uses: actions/upload-artifact@v4
         with:
           name: khutwa-test-app
-          path: app/build/app/outputs/flutter-apk/app-debug.apk
+          path: app/build/app/outputs/flutter-apk/app-release.apk
           retention-days: 14

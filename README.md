@@ -1,4 +1,8 @@
+<img src="brand/logo.svg" width="96" alt="Khutwa logo: two bars, one ahead of the other">
+
 # Khutwa · خطوة
+
+**Hear what's ahead.**
 
 *Khutwa means "step" in Arabic.*
 
@@ -19,6 +23,25 @@ loud, and can alert emergency contacts. It works in French, English and Arabic.
   volume-down while the app is open.
 - **Text reading and traffic lights:** reads printed text and light colours.
 - **Accessibility:** TalkBack support, high contrast, large buttons, vibration.
+
+![Four Khutwa screens: listening, stairs ahead, sending an SOS, and listening in Arabic](brand/screens.png)
+
+## Design
+
+Khutwa's look comes from tactile paving, the ground tiles that blind people follow
+with a cane.
+
+- **Shape carries the meaning:** bars mean "go", dots mean "careful", so nothing
+  depends on colour alone.
+- **One very large button:** the yellow tile fills most of the screen. Tap anywhere
+  on it to speak.
+- **Strong contrast:** dark blue on yellow is 10:1. Red is only for SOS and blue only
+  for practice.
+- **Readable:** Readex Pro in Latin and Arabic, never below 18 px.
+- **No false promises:** warnings say what was detected and roughly how far away it
+  is, never that the way is safe.
+
+The colours and sizes are in `app/lib/theme.dart`.
 
 ## How the emergency alert behaves
 
@@ -68,9 +91,11 @@ flutter run
 | `app/lib/constants/` | Labels in three languages, voice commands, model settings |
 | `app/android/` | Texts, calls, volume-key trigger, foreground service |
 | `app/assets/models/` | The detection model |
+| `app/tool/` | Draws the screenshots: `flutter test tool/screenshots_test.dart --update-goldens` |
+| `brand/` | Logo and screenshots |
 
 ## Credits
 
-Created by Imane Wakrim. Some of the original
+Created by Imane Wakrim. The font is Readex Pro (SIL Open Font License). Some of the original
 code was written with two classmates. The detection model is trained from
 Ultralytics YOLOv8n, which is licensed under AGPL-3.0.

@@ -1,15 +1,14 @@
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
 import '../constants/labels.dart';
 import '../controller/app_controller.dart';
 import '../models/app_state.dart';
+import '../theme.dart';
 import '../widgets/camera_view.dart';
-import '../widgets/detection_banner.dart';
-import '../widgets/orb_widget.dart';
+import '../widgets/khutwa_mark.dart';
 
-/// On-screen diagnostics overlay — only in debug builds, never shipped.
-const bool kShowDebug = kDebugMode;
+/// Diagnostics overlay. Turn on with `--dart-define=DEBUG_HUD=true`.
+const bool kShowDebug = bool.fromEnvironment('DEBUG_HUD');
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
@@ -21,27 +20,18 @@ class MainScreen extends StatefulWidget {
 class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   final AppController c = AppController.instance;
 
-  /// Low-vision mode: larger targets, bold labels, white-on-black colours.
+  /// High-contrast mode: black background, white outlines, larger controls.
   bool get _hc => c.settings.highContrast;
+  Color get _background => _hc ? Colors.black : Brand.night;
 
-  /// Screen-reader hint describing what activating the orb does right now.
-  String get _orbHint {
-    switch (c.state) {
-      case AppState.listening:
-        return pick(hintOrbListening, c.curLang);
-      case AppState.responding:
-        return pick(hintOrbSpeaking, c.curLang);
-      case AppState.idle:
-        return pick(hintOrbIdle, c.curLang);
-    }
-  }
+  String _t(Map<String, String> label) => pick(label, c.curLang);
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    c.updateAccessibility(WidgetsBinding
-        .instance.platformDispatcher.accessibilityFeatures.accessibleNavigation);
+    c.updateAccessibility(WidgetsBinding.instance.platformDispatcher
+        .accessibilityFeatures.accessibleNavigation);
     // Auto-activate on launch (no tap-to-start screen): request permissions,
     // greet, and begin listening as soon as the first frame is up.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -57,8 +47,8 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
 
   @override
   void didChangeAccessibilityFeatures() {
-    c.updateAccessibility(WidgetsBinding
-        .instance.platformDispatcher.accessibilityFeatures.accessibleNavigation);
+    c.updateAccessibility(WidgetsBinding.instance.platformDispatcher
+        .accessibilityFeatures.accessibleNavigation);
   }
 
   @override
@@ -75,357 +65,441 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: c,
-      builder: (context, _) {
-        return Directionality(
-          textDirection: c.isRtl ? TextDirection.rtl : TextDirection.ltr,
-          child: Scaffold(
-            // Long-press anywhere → SOS, so a blind user can trigger emergency
-            // without locating the on-screen button.
-            body: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onLongPress: c.triggerSOS,
-              child: Container(
-              decoration: BoxDecoration(
-                gradient: _hc
-                    ? const RadialGradient(
-                        center: Alignment.topCenter,
-                        radius: 1.2,
-                        colors: [Colors.black, Colors.black],
-                      )
-                    : const RadialGradient(
-                        center: Alignment.topCenter,
-                        radius: 1.2,
-                        colors: [Color(0xFF1E0A38), Color(0xFF0A0612)],
-                        stops: [0.0, 0.6],
-                      ),
-              ),
-              child: Stack(
+      builder: (context, _) => Directionality(
+        textDirection: c.isRtl ? TextDirection.rtl : TextDirection.ltr,
+        child: Scaffold(
+          backgroundColor: _background,
+          // Long-press anywhere → SOS, so a blind user can trigger an emergency
+          // without locating the button.
+          body: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onLongPress: c.triggerSOS,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Hidden from screen readers while the SOS countdown covers it.
+                ExcludeSemantics(excluding: c.sosConfirming, child: _body()),
+                if (c.sosConfirming) _sosCountdown(),
+                if (kShowDebug) _debugHud(),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _body() {
+    const gap = SizedBox(height: 14);
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _header(),
+            gap,
+            Expanded(child: _tile()),
+            gap,
+            if (c.canSendAllClear) ...[_allClearButton(), gap],
+            _controls(),
+            gap,
+            _sosButton(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _header() => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Flexible(
+              child: _OneLine(_t(lblAppName),
+                  header: true, size: 24, weight: FontWeight.w700),
+            ),
+            const SizedBox(width: 12),
+            Flexible(
+              child: _OneLine(_t(c.cameraOn ? lblCameraOn : lblCameraOff),
+                  size: 18, weight: FontWeight.w400),
+            ),
+          ],
+        ),
+      );
+
+  /// The yellow tile: one very large button. Tapping it starts or stops
+  /// listening. Bars mean "go", dots mean an obstacle is close.
+  Widget _tile() {
+    final hazard = c.hazard;
+    final String title, detail;
+    if (hazard != null) {
+      title = hazard.spokenFor(c.curLang);
+      detail = '';
+    } else {
+      switch (c.state) {
+        case AppState.idle:
+          title = _t(lblTapAndSpeak);
+          detail = _t(c.cameraOn ? hintSayWhatSee : hintSayOpenCamera);
+        case AppState.listening:
+          title = c.statusText;
+          detail = _t(c.cameraOn ? hintSayWhatSee : hintSayOpenCamera);
+        case AppState.responding:
+          title = '';
+          detail = c.statusText;
+      }
+    }
+    return Semantics(
+      button: true,
+      label: _t(lblMicrophone),
+      hint: _t(switch (c.state) {
+        AppState.idle => hintOrbIdle,
+        AppState.listening => hintOrbListening,
+        AppState.responding => hintOrbSpeaking,
+      }),
+      onTap: c.toggleListening,
+      // Khutwa says the tile's words itself; a screen reader must not repeat them.
+      excludeSemantics: true,
+      child: Material(
+        color: Brand.yellow,
+        borderRadius: BorderRadius.circular(32),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: c.toggleListening,
+          child: Padding(
+            padding: const EdgeInsets.all(26),
+            child: LayoutBuilder(
+              builder: (context, box) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  CameraView(controller: c),
-                  if (c.cameraOn)
-                    Positioned.fill(
-                      child: Container(color: Colors.black.withOpacity(0.25)),
-                    ),
-                  _buildBody(context),
-                  // Khutwa already speaks the detection banner via TTS — exclude it
-                  // so TalkBack doesn't read it a second time.
-                  Align(
-                    alignment: Alignment.bottomCenter,
-                    child: ExcludeSemantics(
-                      child: DetectionBanner(text: c.bannerText),
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.topStart,
+                            child: hazard != null && hazard.isNear
+                                ? const WarningDots()
+                                : KhutwaMark(
+                                    walking: c.state == AppState.listening),
+                          ),
+                        ),
+                        CameraView(controller: c),
+                      ],
                     ),
                   ),
-                  if (c.sosConfirming)
-                    Positioned.fill(child: _sosConfirmOverlay()),
-                  if (kShowDebug)
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      child: IgnorePointer(
-                        child: SafeArea(
-                          child: Container(
-                            margin: const EdgeInsets.all(6),
-                            padding: const EdgeInsets.all(6),
-                            color: const Color(0xAA000000),
-                            child: Text(
-                              c.debugHud,
-                              style: const TextStyle(
-                                color: Color(0xFF7CFC00),
-                                fontSize: 11,
-                                height: 1.3,
-                              ),
+                  const SizedBox(height: 12),
+                  // Large system fonts and long sentences shrink to fit instead
+                  // of being cut off.
+                  ConstrainedBox(
+                    constraints:
+                        BoxConstraints(maxHeight: box.maxHeight * 0.62),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.bottomStart,
+                      child: SizedBox(
+                        width: box.maxWidth,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (title.isNotEmpty)
+                              Text(title,
+                                  style: const TextStyle(
+                                      color: Brand.night,
+                                      fontSize: 38,
+                                      height: 1.2,
+                                      fontWeight: FontWeight.w700)),
+                            if (title.isNotEmpty && detail.isNotEmpty)
+                              const SizedBox(height: 8),
+                            if (detail.isNotEmpty)
+                              Text(detail,
+                                  style: TextStyle(
+                                      color: Brand.night,
+                                      fontSize: title.isEmpty ? 26 : 22,
+                                      height: 1.4,
+                                      fontWeight: title.isEmpty
+                                          ? FontWeight.w600
+                                          : FontWeight.w400)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _controls() => Row(
+        children: [
+          _control(
+            icon: c.cameraOn ? Icons.videocam : Icons.videocam_outlined,
+            label: _t(lblCamera),
+            active: c.cameraOn,
+            onTap: () => c.cameraOn ? c.stopCamera() : c.startCamera(),
+          ),
+          const SizedBox(width: 12),
+          _control(
+              icon: Icons.people_outline,
+              label: _t(lblFamily),
+              onTap: c.openFamily),
+          const SizedBox(width: 12),
+          _control(
+              icon: Icons.tune, label: _t(lblSettings), onTap: c.openSettings),
+        ],
+      );
+
+  Widget _control({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+    bool? active,
+  }) {
+    final on = active ?? false;
+    final fg = on ? Brand.night : Colors.white;
+    return Expanded(
+      child: Semantics(
+        button: true,
+        toggled: active,
+        label: label,
+        onTap: onTap,
+        excludeSemantics: true,
+        child: Material(
+          color: on ? Colors.white : (_hc ? Colors.black : Brand.surface),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: _hc
+                ? const BorderSide(color: Colors.white, width: 3)
+                : BorderSide.none,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: SizedBox(
+              height: _hc ? 112 : 96,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, color: fg, size: _hc ? 40 : 34),
+                  const SizedBox(height: 4),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: _OneLine(label,
+                        size: _hc ? 20 : 18,
+                        weight: FontWeight.w600,
+                        color: fg),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _sosButton() => Semantics(
+        button: true,
+        label: _t(lblSosButton),
+        onTap: c.triggerSOS,
+        excludeSemantics: true,
+        child: Material(
+          color: Brand.red,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: const BorderSide(color: Colors.white, width: 3),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: c.triggerSOS,
+            child: SizedBox(
+              height: _hc ? 108 : 92,
+              child: const Center(
+                child: _OneLine('SOS', size: 36, weight: FontWeight.w700),
+              ),
+            ),
+          ),
+        ),
+      );
+
+  /// Shown after an SOS until every contact has been told the user is safe.
+  Widget _allClearButton() => _WhiteButton(
+        text: _t(c.confirmingAllClear ? lblFalseAlarmConfirm : lblFalseAlarm),
+        height: 104,
+        size: 26,
+        onTap: c.requestAllClear,
+      );
+
+  /// Covers the screen during the SOS countdown: a large "send now" area and a
+  /// separate cancel button at the bottom. No answer sends the alert. A practice
+  /// run looks the same, in blue.
+  Widget _sosCountdown() {
+    final practice = c.sosPractice;
+    final contacts = c.settings.emergencyContacts.length;
+    return Material(
+      color: practice ? Brand.practice : Brand.red,
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  liveRegion: true,
+                  label: _t(practice ? lblPracticeBanner : lblSosCountdown),
+                  onTap: c.confirmSosNow,
+                  excludeSemantics: true,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: c.confirmSosNow,
+                    // Long press is always the real SOS, even during practice.
+                    onLongPress: practice ? c.triggerSOS : c.confirmSosNow,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 16, 12, 16),
+                      child: LayoutBuilder(
+                        builder: (context, box) => FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.topStart,
+                          child: SizedBox(
+                            width: box.maxWidth,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  practice
+                                      ? _t(lblPracticeBanner)
+                                      : sosCountdownTitle(c.curLang, contacts),
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 36,
+                                      height: 1.2,
+                                      fontWeight: FontWeight.w700),
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  '${c.sosCountdown}',
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 200,
+                                      height: 1.1,
+                                      fontWeight: FontWeight.w700),
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  _t(practice ? lblTapToFinishPractice : lblTapToSendSos),
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 24,
+                                      height: 1.4),
+                                ),
+                              ],
                             ),
                           ),
                         ),
                       ),
                     ),
-                ],
-              ),
-            ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildBody(BuildContext context) {
-    return SafeArea(
-      child: Column(
-        children: [
-          const SizedBox(height: 24),
-          Semantics(
-            header: true,
-            child: const Text(
-              'KHUTWA',
-              style: TextStyle(
-                color: Color(0xFFF0EAFF),
-                fontSize: 26,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 4,
-              ),
-            ),
-          ),
-          const Spacer(),
-          MergeSemantics(
-            child: Semantics(
-              button: true,
-              label: pick(lblMicrophone, c.curLang),
-              hint: _orbHint,
-              child: OrbWidget(state: c.state, onTap: c.toggleListening),
-            ),
-          ),
-          const SizedBox(height: 28),
-          // Status text is voiced by Khutwa's own TTS / announced via the orb hint;
-          // exclude it so a screen reader doesn't read it redundantly.
-          ExcludeSemantics(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 32),
-              child: Text(
-                c.statusText,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: _hc ? Colors.white : const Color(0xFFF0EAFF),
-                  fontSize: _hc ? 24 : 18,
-                  fontWeight: _hc ? FontWeight.w700 : FontWeight.w400,
-                ),
-              ),
-            ),
-          ),
-          const Spacer(),
-          if (c.canSendAllClear) _allClearButton(),
-          _buildActions(context),
-          const SizedBox(height: 28),
-        ],
-      ),
-    );
-  }
-
-  /// Shown after an SOS until every contact has been told the user is safe.
-  Widget _allClearButton() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-      child: SizedBox(
-        width: double.infinity,
-        child: ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.white,
-            foregroundColor: Colors.black,
-            padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
-          ),
-          onPressed: c.requestAllClear,
-          child: Text(
-            pick(c.confirmingAllClear ? lblFalseAlarmConfirm : lblFalseAlarm,
-                c.curLang),
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildActions(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-      children: [
-        _circleButton(
-          icon: Icons.family_restroom,
-          label: pick(lblFamily, c.curLang),
-          onTap: c.openFamily,
-        ),
-        _circleButton(
-          icon: c.cameraOn ? Icons.videocam_off : Icons.videocam,
-          label: pick(lblCamera, c.curLang),
-          active: c.cameraOn,
-          onTap: () => c.cameraOn ? c.stopCamera() : c.startCamera(),
-        ),
-        _sosButton(),
-        _circleButton(
-          icon: Icons.settings,
-          label: pick(lblSettings, c.curLang),
-          onTap: c.openSettings,
-        ),
-      ],
-    );
-  }
-
-  Widget _circleButton({
-    required IconData icon,
-    required String label,
-    required VoidCallback onTap,
-    bool active = false,
-  }) {
-    final size = _hc ? 72.0 : 60.0;
-    final Color fill;
-    final Color borderColor;
-    final Color iconColor;
-    if (_hc) {
-      // High contrast: white-on-black, or inverted when active.
-      fill = active ? Colors.white : Colors.black;
-      borderColor = Colors.white;
-      iconColor = active ? Colors.black : Colors.white;
-    } else {
-      fill = active ? const Color(0x40E879F9) : const Color(0x1A8B5CF6);
-      borderColor = active ? const Color(0x99E879F9) : const Color(0x408B5CF6);
-      iconColor = const Color(0xFFF0EAFF);
-    }
-    return Semantics(
-      button: true,
-      label: label,
-      child: GestureDetector(
-        onTap: onTap,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: size,
-              height: size,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: fill,
-                border: Border.all(color: borderColor, width: _hc ? 3 : 1),
-              ),
-              child: Icon(icon, color: iconColor, size: _hc ? 34 : 28),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              label,
-              style: TextStyle(
-                color: _hc ? Colors.white : const Color(0xCCF0EAFF),
-                fontSize: _hc ? 14 : 12,
-                fontWeight: _hc ? FontWeight.w700 : FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// Covers the screen during the SOS countdown: a large "send now" area and a
-  /// separate cancel button at the bottom. No answer sends the alert.
-  Widget _sosConfirmOverlay() {
-    return Material(
-      color: c.sosPractice ? const Color(0xFF1D4ED8) : const Color(0xFFB91C1C),
-      child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: Semantics(
-                button: true,
-                liveRegion: true,
-                label: pick(c.sosPractice ? lblPracticeBanner : lblSosCountdown,
-                    c.curLang),
-                onTap: c.confirmSosNow,
-                excludeSemantics: true,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: c.confirmSosNow,
-                  // Long press is always the real SOS, even during practice.
-                  onLongPress: c.sosPractice ? c.triggerSOS : c.confirmSosNow,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.warning_amber_rounded,
-                          color: Colors.white, size: 76),
-                      const SizedBox(height: 16),
-                      if (c.sosPractice) ...[
-                        Text(
-                          pick(lblPracticeBanner, c.curLang),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 24,
-                              fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 16),
-                      ],
-                      Text(
-                        pick(lblTapToSendSos, c.curLang),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 30,
-                            fontWeight: FontWeight.w800,
-                            height: 1.2),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        '${c.sosCountdown}',
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 72,
-                            fontWeight: FontWeight.w900),
-                      ),
-                    ],
                   ),
                 ),
               ),
-            ),
-            SizedBox(
-              height: 150,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: Colors.black,
-                  shape: const RoundedRectangleBorder(),
-                ),
-                onPressed: c.cancelSosConfirm,
-                child: Text(
-                  pick(lblCancelSos, c.curLang),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                      fontSize: 28, fontWeight: FontWeight.w800),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _sosButton() {
-    final size = _hc ? 100.0 : 84.0;
-    return Semantics(
-      button: true,
-      label: pick(lblSosButton, c.curLang),
-      child: GestureDetector(
-        onTap: c.triggerSOS,
-        child: Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: const LinearGradient(
-              colors: [Color(0xFFEF4444), Color(0xFFB91C1C)],
-            ),
-            border: _hc ? Border.all(color: Colors.white, width: 4) : null,
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFFEF4444).withOpacity(0.5),
-                blurRadius: 22,
-                spreadRadius: 2,
+              _WhiteButton(
+                text: _t(lblCancelSos),
+                height: 160,
+                size: 40,
+                onTap: c.cancelSosConfirm,
               ),
             ],
           ),
-          child: Center(
-            child: Text(
-              'SOS',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: _hc ? 26 : 22,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 1,
-              ),
-            ),
-          ),
         ),
       ),
     );
   }
 
+  Widget _debugHud() => Align(
+        alignment: Alignment.topCenter,
+        child: IgnorePointer(
+          child: SafeArea(
+            child: Container(
+              color: const Color(0xAA000000),
+              padding: const EdgeInsets.all(6),
+              child: Text(c.debugHud, style: const TextStyle(fontSize: 11)),
+            ),
+          ),
+        ),
+      );
+}
+
+/// One line of text that shrinks instead of wrapping or being cut off.
+class _OneLine extends StatelessWidget {
+  final String text;
+  final double size;
+  final FontWeight weight;
+  final Color color;
+  final bool header;
+  const _OneLine(this.text,
+      {required this.size,
+      required this.weight,
+      this.color = Colors.white,
+      this.header = false});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        header: header,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(text,
+              maxLines: 1,
+              style:
+                  TextStyle(color: color, fontSize: size, fontWeight: weight)),
+        ),
+      );
+}
+
+class _WhiteButton extends StatelessWidget {
+  final String text;
+  final double height;
+  final double size;
+  final VoidCallback onTap;
+  const _WhiteButton(
+      {required this.text,
+      required this.height,
+      required this.size,
+      required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: height,
+        child: FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: Colors.white,
+            foregroundColor: Brand.night,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+          ),
+          onPressed: onTap,
+          child: LayoutBuilder(
+            builder: (context, box) => FittedBox(
+              fit: BoxFit.scaleDown,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: box.maxWidth),
+                child: Text(text,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontSize: size,
+                        height: 1.25,
+                        fontWeight: FontWeight.w700)),
+              ),
+            ),
+          ),
+        ),
+      );
 }

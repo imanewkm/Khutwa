@@ -37,6 +37,28 @@ void main() {
           contains('far away'));
     });
 
+    test('never promises that the way is safe', () {
+      final all = [
+        for (final d in ['very_close', 'close', 'medium', 'far']) ...[
+          buildSpoken('stairs', d, 'center'),
+          buildGroupedSpoken(['car', 'person'], d, 'left'),
+          buildManySpoken(d),
+        ],
+        buildTrafficLightSpoken('green'),
+        msgNothingSeen,
+      ];
+      const promises = [
+        'safe', 'clear', 'freely', 'may cross', 'No immediate', //
+        'libre', 'pouvez marcher', 'pouvez traverser', 'Pas de danger',
+        'آمن', 'بحرية', 'واضح', 'يمكنك',
+      ];
+      for (final s in all.expand((m) => m.values)) {
+        for (final promise in promises) {
+          expect(s, isNot(contains(promise)));
+        }
+      }
+    });
+
     test('generic "object" label is announceable', () {
       expect(labels['object'], isNotNull);
       final s = buildSpoken('object', 'close', 'center');
