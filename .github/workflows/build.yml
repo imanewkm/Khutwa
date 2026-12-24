@@ -1,9 +1,7 @@
 name: Test and build
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  # Started by hand only, to save the free monthly minutes.
   workflow_dispatch:
 
 permissions:
