@@ -99,6 +99,16 @@ class AppController extends ChangeNotifier {
   bool sosConfirming = false;
   final SosCountdown _countdown = SosCountdown();
   int get sosCountdown => _countdown.remaining;
+  /// True while the countdown is a rehearsal: nothing is texted or called.
+  bool sosPractice = false;
+  /// Contacts who may have received an SOS and haven't been told it was a false
+  /// alarm. Includes unconfirmed texts, since those may still have arrived.
+  List<EmergencyContact> _alerted = const [];
+  bool _allClearSending = false;
+  DateTime _falseAlarmAsked = DateTime.fromMillisecondsSinceEpoch(0);
+  bool get canSendAllClear =>
+      _alerted.isNotEmpty && !_sosSending && !_allClearSending;
+  bool get confirmingAllClear => _dialog == _DialogStep.allClearConfirm;
   /// Guards against a second trigger while an SOS is already going out.
   bool _sosSending = false;
   late final SosDispatcher _sos = SosDispatcher(
@@ -337,6 +347,9 @@ class AppController extends ChangeNotifier {
   }
 
   // ── Command dispatch (port of handle() in assistant.js) ─────────────────────
+  @visibleForTesting
+  Future<void> handleTranscript(String text) => _handle(text);
+
   Future<void> _handle(String text) async {
     // A transcript came through, so the recognizer is healthy — clear the
     // failure back-off.
@@ -344,7 +357,11 @@ class AppController extends ChangeNotifier {
     // During an SOS countdown the mic is live: "no"/"cancel" aborts, "yes"
     // sends now, anything else keeps listening. Silence sends.
     if (sosConfirming) {
-      if (isNegative(text, curLang) || isCancel(text, curLang)) {
+      if (sosPractice && commandMatches(text, 'sos', curLang)) {
+        await triggerSOS();
+      } else if (isNegative(text, curLang) ||
+          isCancel(text, curLang) ||
+          isFalseAlarm(text, curLang)) {
         await cancelSosConfirm();
       } else if (isAffirmative(text, curLang)) {
         await confirmSosNow();
@@ -357,6 +374,12 @@ class AppController extends ChangeNotifier {
     if (commandMatches(text, 'sos', curLang)) {
       _resetDialog();
       await triggerSOS();
+      return;
+    }
+    if (canSendAllClear &&
+        !confirmingAllClear &&
+        isFalseAlarm(text, curLang)) {
+      await requestAllClear();
       return;
     }
     // A guided voice dialog (resend confirm / add-contact / clear) is in progress.
@@ -377,6 +400,12 @@ class AppController extends ChangeNotifier {
         return;
       case 'sos':
         await triggerSOS();
+        return;
+      case 'false_alarm':
+        await requestAllClear();
+        return;
+      case 'practice':
+        await startPractice();
         return;
       case 'camera_on':
         await startCamera();
@@ -880,7 +909,7 @@ class AppController extends ChangeNotifier {
   Future<void> openSettings() async {
     await _speak(pick(msgOpeningSettings, curLang));
     stopListeningToIdle(keepCamera: true);
-    await navigatorKey.currentState?.pushNamed('/settings');
+    final result = await navigatorKey.currentState?.pushNamed('/settings');
     // On return, re-apply language and resume listening.
     curLang = settings.lang;
     await _tts.configure(
@@ -888,8 +917,13 @@ class AppController extends ChangeNotifier {
       webSpeechRate: settings.speechRate,
       volume: settings.volume,
     );
+    if (sosConfirming || _sosSending) return; // an SOS closed the settings
     state = AppState.listening;
     notifyListeners();
+    if (result == 'practice') {
+      await startPractice();
+      return;
+    }
     _startListening();
   }
 
@@ -904,6 +938,8 @@ class AppController extends ChangeNotifier {
   /// the countdown on, the user has a moment to cancel a false alarm; otherwise
   /// the alert goes out at once.
   Future<void> triggerSOS() async {
+    // A real emergency always replaces a practice run.
+    if (sosConfirming && sosPractice) _endConfirm();
     if (sosConfirming || _sosSending) return;
     if (settings.confirmSos) {
       await _beginSosConfirm();
@@ -912,11 +948,30 @@ class AppController extends ChangeNotifier {
     await _sendSos();
   }
 
+  /// Rehearse the SOS steps. Uses the real countdown but never reaches
+  /// [_sendSos], so nobody is texted or called.
+  Future<void> startPractice() async {
+    if (sosConfirming || _sosSending) return;
+    _resetDialog();
+    await _beginSosConfirm(practice: true);
+  }
+
+  void _endConfirm() {
+    sosConfirming = false;
+    sosPractice = false;
+    _countdown.stop();
+    notifyListeners();
+  }
+
   /// Announce the SOS, then count down. "Yes" or a tap on the main area sends
   /// now; "no" or the cancel button aborts. No answer sends the alert, because
   /// someone who is hurt may not be able to respond.
-  Future<void> _beginSosConfirm() async {
+  Future<void> _beginSosConfirm({bool practice = false}) async {
+    final prompt = pick(practice ? msgPracticePrompt : msgSosConfirmPrompt, curLang);
     sosConfirming = true;
+    sosPractice = practice;
+    // The countdown is drawn on the main screen, so close anything above it.
+    navigatorKey.currentState?.popUntil((r) => r.isFirst);
     _queue.clear();
     _announcing = false;
     // The countdown starts before the prompt: a stuck speech engine must not be
@@ -930,7 +985,7 @@ class AppController extends ChangeNotifier {
       onExpired: confirmSosNow,
     );
     state = AppState.responding;
-    statusText = pick(msgSosConfirmPrompt, curLang);
+    statusText = prompt;
     notifyListeners();
     _haptic(_Sfx.alert);
     await _stt.cancel();
@@ -939,7 +994,9 @@ class AppController extends ChangeNotifier {
       webSpeechRate: settings.speechRate,
       volume: settings.volume,
     );
-    await _tts.speak(pick(msgSosConfirmPrompt, curLang));
+    // The run may have ended, or turned from practice into a real SOS.
+    if (!sosConfirming || sosPractice != practice) return;
+    await _tts.speak(prompt);
     // Open the mic so the user can answer hands-free for the time that is left.
     if (sosConfirming) _startListening();
   }
@@ -950,25 +1007,30 @@ class AppController extends ChangeNotifier {
   /// Send now: tapped, spoken "yes", or the countdown ran out.
   Future<void> confirmSosNow() async {
     if (!sosConfirming) return;
-    sosConfirming = false;
-    _countdown.stop();
-    notifyListeners();
+    final practice = sosPractice;
+    _endConfirm();
     // Not awaited: nothing in the speech engine may delay the alert.
     unawaited(_tts.stop());
     unawaited(_stt.cancel());
     _haptic(_Sfx.activate);
+    if (practice) {
+      await _speakThenListen(practiceSentMessage(
+          curLang, settings.emergencyContacts.length,
+          countdownOn: settings.confirmSos));
+      return;
+    }
     await _sendSos();
   }
 
   /// Abort a pending SOS (cancel button or spoken "no"/"cancel").
   Future<void> cancelSosConfirm() async {
     if (!sosConfirming) return;
-    sosConfirming = false;
-    _countdown.stop();
-    notifyListeners();
+    final practice = sosPractice;
+    _endConfirm();
     await _tts.stop();
     _haptic(_Sfx.stop);
-    await _speakThenListen(pick(msgSosCancelled, curLang));
+    await _speakThenListen(
+        pick(practice ? msgPracticeCancelled : msgSosCancelled, curLang));
   }
 
   Future<void> _sendSos() async {
@@ -985,22 +1047,28 @@ class AppController extends ChangeNotifier {
         return;
       }
 
+      _alerted = {
+        for (final c in [..._alerted, ...contacts]) c.phone: c
+      }.values.toList();
       statusText = pick(msgSosSending, curLang);
       notifyListeners();
       final location = await _sos.locate();
       final result = await _sos.send(contacts, curLang, location);
-      await alerts.addAlert(
-          pick(msgSosAlert, curLang), location?.lat, location?.lng);
+      // Nothing from here on may stop the call: the log and notification run in
+      // the background, and speech has a time limit.
+      alerts
+          .addAlert(pick(msgSosAlert, curLang), location?.lat, location?.lng)
+          .ignore();
 
       if (result.anySent) {
-        await alerts.showSosNotification(t(curLang, 'alert_sent'));
-        await _speak(sosSentMessage(curLang, result.sent, result.total,
+        alerts.showSosNotification(t(curLang, 'alert_sent')).ignore();
+        await _speakBriefly(sosSentMessage(curLang, result.sent, result.total,
             hasLocation: location != null, calling: settings.autoCallOnSos));
         if (settings.autoCallOnSos) {
           await _placeCall(contacts.first.phone, _sosBody(location));
         }
       } else {
-        await _speak(pick(msgSosSmsFailed, curLang));
+        await _speakBriefly(pick(msgSosSmsFailed, curLang));
         await _placeCall(contacts.first.phone, _sosBody(location));
       }
       _startLocationSharing();
@@ -1015,8 +1083,62 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// Speak, but give up waiting if the speech engine fails or gets stuck.
+  Future<void> _speakBriefly(String text) async {
+    try {
+      await _speak(text).timeout(const Duration(seconds: 15));
+    } catch (_) {}
+  }
+
   String _sosBody(SosLocation? l) =>
       buildSosSms(curLang, l?.lat, l?.lng, age: l?.age);
+
+  // ── False alarm ─────────────────────────────────────────────────────────────
+  /// Offer to tell the alerted contacts that the user is safe. Always asks first:
+  /// a wrong "I'm safe" could make them stop helping. A second tap on the button
+  /// counts as "yes".
+  Future<void> requestAllClear() async {
+    if (sosConfirming || _sosSending || _allClearSending) return;
+    if (_alerted.isEmpty) {
+      await _speakThenListen(pick(msgNoAlertToCancel, curLang));
+      return;
+    }
+    final now = DateTime.now();
+    if (confirmingAllClear) {
+      // Ignore an accidental double tap.
+      if (now.difference(_falseAlarmAsked).inMilliseconds >= 1500) {
+        await _sendAllClear();
+      }
+      return;
+    }
+    _resetDialog();
+    _falseAlarmAsked = now;
+    _dialog = _DialogStep.allClearConfirm;
+    _armDialogTimeout();
+    notifyListeners();
+    await _speakThenListen(pick(msgFalseAlarmConfirm, curLang));
+  }
+
+  Future<void> _sendAllClear() async {
+    if (_allClearSending) return;
+    _allClearSending = true;
+    _resendTimeoutT?.cancel();
+    _resetDialog();
+    notifyListeners();
+    final contacts = _alerted;
+    try {
+      final failed = await _sos.textAll(contacts, buildAllClearSms(curLang));
+      // A new SOS during sending makes everyone "alerted" again.
+      if (sosConfirming || _sosSending) return;
+      _alerted = failed;
+      if (failed.isEmpty) _stopLocationSharing();
+      await _speakThenListen(allClearMessage(
+          curLang, contacts.length - failed.length, contacts.length));
+    } finally {
+      _allClearSending = false;
+      notifyListeners();
+    }
+  }
 
   /// Ring [phone] directly; if the OS call can't be placed (no permission),
   /// fall back to the dialer, and to a WhatsApp deep link when configured.
@@ -1070,18 +1192,20 @@ class AppController extends ChangeNotifier {
       return;
     }
     _dialog = _DialogStep.resendConfirm;
-    _armResendTimeout();
+    _armDialogTimeout();
     await _speakThenListen(pick(msgSosResendPrompt, curLang));
   }
 
   /// Guard against a check-in prompt that never gets a yes/no (no transcript, or
   /// the STT engine goes silent): after 30s drop the dialog so future check-ins
   /// can fire again. Sharing stays active — the next interval re-asks.
-  void _armResendTimeout() {
+  void _armDialogTimeout() {
+    final step = _dialog;
     _resendTimeoutT?.cancel();
     _resendTimeoutT = Timer(const Duration(seconds: 30), () {
-      if (_dialog != _DialogStep.resendConfirm) return;
+      if (_dialog != step) return;
       _resetDialog();
+      notifyListeners();
       if (state != AppState.idle) _startListening();
     });
   }
@@ -1169,7 +1293,20 @@ class AppController extends ChangeNotifier {
           // Not a yes/no — re-prompt instead of dispatching it as a command, so
           // a misheard word can't silently exit the check-in. The re-armed
           // timeout still guarantees the dialog can't deadlock.
-          _armResendTimeout();
+          _armDialogTimeout();
+          await _speakThenListen(pick(msgYesOrNo, curLang));
+        }
+        return;
+
+      case _DialogStep.allClearConfirm:
+        if (isNegative(text, curLang)) {
+          _resendTimeoutT?.cancel();
+          _resetDialog();
+          await _speakThenListen(pick(msgFalseAlarmKept, curLang));
+        } else if (isAffirmative(text, curLang)) {
+          await _sendAllClear();
+        } else {
+          _armDialogTimeout();
           await _speakThenListen(pick(msgYesOrNo, curLang));
         }
         return;
@@ -1368,6 +1505,7 @@ const _safetySfx = {_Sfx.alert, _Sfx.countdown, _Sfx.danger};
 /// The guided voice dialog the controller is currently running, if any.
 enum _DialogStep {
   none,
+  allClearConfirm, // "tell contacts you are safe?" (yes/no)
   resendConfirm, // "send a new location?" (yes/no)
   addName, // capturing the new contact's name
   addPhone, // capturing the new contact's number

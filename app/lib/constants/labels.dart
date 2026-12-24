@@ -797,17 +797,17 @@ final Map<String, String> msgHelp = _m(
       'Dites lis le texte pour lire un texte écrit. '
       'Dites volume haut ou bas pour ajuster. Dites où suis-je pour connaître votre position. '
       'Dites mes contacts pour les écouter, ou ajouter un contact pour en enregistrer un. '
-      'Dites danger pour alerter votre famille. Dites paramètres pour les réglages.',
+      'Dites danger pour alerter votre famille, fausse alerte pour les rassurer, ou entraînement pour répéter. Dites paramètres pour les réglages.',
   'Say open camera to detect obstacles. Say what do you see to describe the scene. '
       'Say read text to read printed text aloud. '
       'Say volume up or down to adjust. Say where am I to know your location. '
       'Say my contacts to hear them, or add a contact to save one. '
-      'Say danger to alert your family. Say settings for preferences.',
+      'Say danger to alert your family, false alarm to tell them you are safe, or practice to rehearse. Say settings for preferences.',
   'قل افتح الكاميرا للكشف عن العوائق. قل ما الذي تراه لوصف المشهد. '
       'قل اقرأ النص لقراءة نص مكتوب. '
       'قل مستوى الصوت أعلى أو أخفض للتعديل. قل أين أنا معرفة موقعك. '
       'قل جهات الاتصال لسماعها، أو أضف جهة اتصال لحفظ واحدة. '
-      'قل خطر لتنبيه عائلتك. قل إعدادات للتفضيلات.',
+      'قل خطر لتنبيه عائلتك، أو إنذار كاذب لطمأنتهم، أو تدريب للتمرن. قل إعدادات للتفضيلات.',
 );
 
 /// Spoken system status (port of _build_status_message).
@@ -857,3 +857,106 @@ final Map<String, String> errInvalidPhone = _m(
   'This number is incomplete or incorrect. It is not saved yet.',
   'الرقم ناقص أو غير صحيح. لم يُحفظ بعد.',
 );
+
+// ── False alarm: telling contacts the user is safe ──────────────────────────
+
+String buildAllClearSms(String lang) => switch (lang) {
+      'ar' => 'إنذار كاذب من خطوة. أنا بخير. تجاهلوا رسالة الاستغاثة السابقة من فضلكم.',
+      'en' => 'False alarm from Khutwa. I am safe. Please ignore my earlier SOS.',
+      _ => "Fausse alerte de Khutwa. Je vais bien. Merci d'ignorer mon SOS précédent.",
+    };
+
+final Map<String, String> lblFalseAlarm =
+    _m('Fausse alerte, je vais bien', "False alarm, I'm safe", 'إنذار كاذب، أنا بخير');
+final Map<String, String> lblFalseAlarmConfirm = _m(
+    'Touchez encore pour prévenir vos contacts',
+    'Tap again to tell your contacts',
+    'المس مرة أخرى لإبلاغ جهات الاتصال');
+final Map<String, String> msgFalseAlarmConfirm = _m(
+  'Voulez-vous dire à vos contacts que vous êtes en sécurité ? Dites oui ou non.',
+  'Do you want to tell your contacts that you are safe? Say yes or no.',
+  'هل تريد إخبار جهات الاتصال أنك بخير؟ قل نعم أو لا.',
+);
+final Map<String, String> msgFalseAlarmKept = _m(
+  "D'accord. Je ne les préviens pas, l'alerte reste active.",
+  'Okay. I will not tell them, and the alert stays active.',
+  'حسناً. لن أخبرهم، ويبقى التنبيه نشطاً.',
+);
+final Map<String, String> msgNoAlertToCancel = _m(
+  "Aucune alerte n'a été envoyée.",
+  'No alert has been sent.',
+  'لم يُرسل أي تنبيه.',
+);
+
+/// Spoken after the "I'm safe" texts, with how many really left the phone.
+String allClearMessage(String lang, int sent, int total) {
+  final all = sent == total;
+  switch (lang) {
+    case 'ar':
+      return 'أُرسلت رسالة أنك بخير إلى $sent من $total من جهات الاتصال.'
+          '${all ? '' : ' قل إنذار كاذب للمحاولة مرة أخرى.'}';
+    case 'en':
+      return 'Message that you are safe sent to $sent of $total contacts.'
+          '${all ? '' : ' Say false alarm to try again.'}';
+    default:
+      return 'Message envoyé à $sent contact${sent > 1 ? 's' : ''} sur $total pour dire que vous allez bien.'
+          '${all ? '' : ' Dites fausse alerte pour réessayer.'}';
+  }
+}
+
+// ── Practice mode ───────────────────────────────────────────────────────────
+
+final Map<String, String> lblPractice =
+    _m("S'entraîner au SOS", 'Practise the SOS', 'التدرب على الاستغاثة');
+final Map<String, String> descPractice = _m(
+  "Répétez les étapes du SOS. Aucun message n'est envoyé et personne n'est appelé.",
+  'Rehearse the SOS steps. No message is sent and nobody is called.',
+  'تدرب على خطوات الاستغاثة. لا تُرسل أي رسالة ولا يُتصل بأحد.',
+);
+final Map<String, String> lblPracticeBanner = _m(
+    "ENTRAÎNEMENT\nRien ne sera envoyé",
+    'PRACTICE\nNothing will be sent',
+    'تدريب\nلن يُرسل أي شيء');
+final Map<String, String> msgPracticePrompt = _m(
+  "Entraînement. Rien ne sera envoyé. Dites non pour annuler, ou oui pour envoyer. Pour une vraie urgence, dites danger.",
+  'Practice. Nothing will be sent. Say no to cancel, or yes to send. For a real emergency, say help.',
+  'تدريب. لن يُرسل أي شيء. قل لا للإلغاء، أو نعم للإرسال. لحالة طوارئ حقيقية، قل خطر.',
+);
+final Map<String, String> msgPracticeCancelled = _m(
+  "Entraînement terminé. Vous avez annulé. Dans une vraie urgence, aucun message ne serait parti.",
+  'Practice finished. You cancelled. In a real emergency, no message would have been sent.',
+  'انتهى التدريب. لقد ألغيت. في حالة حقيقية، لن تُرسل أي رسالة.',
+);
+
+/// Spoken when a practice run reaches the "send" step.
+String practiceSentMessage(String lang, int contacts,
+    {required bool countdownOn}) {
+  switch (lang) {
+    case 'ar':
+      return [
+        'انتهى التدريب. لم يُرسل أي شيء.',
+        contacts == 0
+            ? 'ليس لديك جهات اتصال للطوارئ. أضف واحدة ليعمل التنبيه.'
+            : 'في حالة حقيقية، ستُرسل رسالة إلى جهات الاتصال، وعددها $contacts.',
+        if (!countdownOn) 'العدّ التنازلي متوقف، لذا يُرسل التنبيه الحقيقي فوراً.',
+      ].join(' ');
+    case 'en':
+      return [
+        'Practice finished. Nothing was sent.',
+        contacts == 0
+            ? 'You have no emergency contacts. Add one so the alert can work.'
+            : 'In a real emergency, I would now text $contacts contact${contacts > 1 ? 's' : ''}.',
+        if (!countdownOn)
+          'Your countdown is turned off, so a real alert is sent immediately.',
+      ].join(' ');
+    default:
+      return [
+        "Entraînement terminé. Rien n'a été envoyé.",
+        contacts == 0
+            ? "Vous n'avez aucun contact d'urgence. Ajoutez-en un pour que l'alerte fonctionne."
+            : "Dans une vraie urgence, j'enverrais maintenant un message à $contacts contact${contacts > 1 ? 's' : ''}.",
+        if (!countdownOn)
+          'Votre compte à rebours est désactivé : une vraie alerte part immédiatement.',
+      ].join(' ');
+  }
+}

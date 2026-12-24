@@ -156,6 +156,25 @@ const Map<String, List<String>> _negative = {
   'ar': ['لا', 'توقف', 'ألغ', 'لا شكرا'],
 };
 
+/// Phrases that call off an alert that was already sent (or is counting down).
+const Map<String, List<String>> _falseAlarmWords = {
+  'fr': ['fausse alerte', 'je vais bien', 'je suis en sécurité'],
+  'en': ['false alarm', "i'm safe", 'im safe', 'i am safe'],
+  'ar': ['إنذار كاذب', 'انذار كاذب', 'أنا بخير', 'انا بخير'],
+};
+const Map<String, List<String>> _notWords = {
+  'fr': ['pas'],
+  'en': ['not', "isn't", 'isnt'],
+  'ar': ['ليس', 'لست'],
+};
+
+/// Rehearse an SOS without texting or calling anyone.
+const Map<String, List<String>> _practiceWords = {
+  'fr': ['entraînement', 'entrainement', 'exercice'],
+  'en': ['practice', 'practise', 'rehearse'],
+  'ar': ['تدريب', 'تمرين'],
+};
+
 /// Words that abort a guided dialog (adding a contact, etc.).
 const Map<String, List<String>> _cancelWords = {
   'fr': ['annule', 'annuler', 'laisse tomber'],
@@ -302,6 +321,14 @@ bool isNegative(String text, String lang) =>
 bool isCancel(String text, String lang) =>
     _hasAnswer(text, _cancelWords[lang]);
 
+/// True for "false alarm" / "I'm safe", but not for "this is not a false alarm".
+bool isFalseAlarm(String text, String lang) {
+  final s = text.toLowerCase().replaceAll('’', "'");
+  final tokens = s.split(RegExp(r'\s+'));
+  return _falseAlarmWords[lang]!.any(s.contains) &&
+      !_notWords[lang]!.any(tokens.contains);
+}
+
 /// Extract a phone number from a spoken [text]: keeps literal digits and maps
 /// spoken digit-words (zero..nine) in [lang]. Preserves a leading '+' if the
 /// user said "plus" or "+". Best used with a spoken read-back confirmation.
@@ -334,6 +361,8 @@ bool commandMatches(String text, String key, String lang) =>
 /// noun or the bare verb "stop" can't fire the wrong command.
 String? matchCommand(String text, String lang) {
   if (commandMatches(text, 'sos', lang)) return 'sos';
+  if (isFalseAlarm(text, lang)) return 'false_alarm';
+  if (_hasAny(text, _practiceWords[lang])) return 'practice';
 
   final off = _hasAny(text, _offWords[lang]);
 

@@ -46,16 +46,25 @@ class SosDispatcher {
       await _within(liveLocation, liveTimeout, null) ??
       await _within(lastKnownLocation, lastKnownTimeout, null);
 
-  /// Texts all [contacts] at the same time, so one bad number can't delay the
-  /// others.
+  /// Texts [body] to all [contacts] at the same time, so one bad number can't
+  /// delay the others. Returns the contacts whose text was not confirmed.
+  Future<List<EmergencyContact>> textAll(
+      List<EmergencyContact> contacts, String body) async {
+    final ok = await Future.wait(contacts.map(
+        (c) => _within<bool>(() => sendSms(c.phone, body), smsTimeout, false)));
+    return [
+      for (var i = 0; i < contacts.length; i++)
+        if (!ok[i]) contacts[i]
+    ];
+  }
+
   Future<SosResult> send(List<EmergencyContact> contacts, String lang,
       SosLocation? location) async {
     final body = buildSosSms(lang, location?.lat, location?.lng,
         age: location?.age);
-    final results = await Future.wait(contacts.map(
-        (c) => _within<bool>(() => sendSms(c.phone, body), smsTimeout, false)));
+    final failed = await textAll(contacts, body);
     return SosResult(
-      sent: results.where((ok) => ok).length,
+      sent: contacts.length - failed.length,
       total: contacts.length,
       location: location,
     );

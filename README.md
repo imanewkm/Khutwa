@@ -29,6 +29,11 @@ loud, and can alert emergency contacts. It works in French, English and Arabic.
 3. It texts all contacts at once and only says "sent" when Android confirms that
    the text left the phone. This doesn't prove that the contact read it.
 4. It then calls the first contact.
+5. If it was a mistake, say "false alarm" or tap the button on the main screen.
+   After you confirm, everyone who was alerted gets a text saying you're safe.
+
+**Practice mode** (in the settings, or say "practice") rehearses these steps without
+texting or calling anyone. A real trigger during practice starts a real alert.
 
 ## Limits
 

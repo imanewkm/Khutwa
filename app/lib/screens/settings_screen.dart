@@ -178,6 +178,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ]),
             _group(pick(lblEmergencyBehaviour, lang), [
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _text,
+                    side: const BorderSide(color: _purple),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                  onPressed: () => Navigator.of(context).pop('practice'),
+                  child: Text(pick(lblPractice, lang)),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                pick(descPractice, lang),
+                style: const TextStyle(color: Color(0x99F0EAFF), fontSize: 12),
+              ),
+              const SizedBox(height: 14),
               _toggle(pick(lblConfirmSosToggle, lang), s.confirmSos,
                   (v) => setState(() => s.confirmSos = v)),
               Text(

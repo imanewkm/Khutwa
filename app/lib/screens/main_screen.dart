@@ -194,9 +194,34 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
             ),
           ),
           const Spacer(),
+          if (c.canSendAllClear) _allClearButton(),
           _buildActions(context),
           const SizedBox(height: 28),
         ],
+      ),
+    );
+  }
+
+  /// Shown after an SOS until every contact has been told the user is safe.
+  Widget _allClearButton() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+      child: SizedBox(
+        width: double.infinity,
+        child: ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: Colors.white,
+            foregroundColor: Colors.black,
+            padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
+          ),
+          onPressed: c.requestAllClear,
+          child: Text(
+            pick(c.confirmingAllClear ? lblFalseAlarmConfirm : lblFalseAlarm,
+                c.curLang),
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+          ),
+        ),
       ),
     );
   }
@@ -283,7 +308,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   /// separate cancel button at the bottom. No answer sends the alert.
   Widget _sosConfirmOverlay() {
     return Material(
-      color: const Color(0xFFB91C1C),
+      color: c.sosPractice ? const Color(0xFF1D4ED8) : const Color(0xFFB91C1C),
       child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -292,18 +317,32 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
               child: Semantics(
                 button: true,
                 liveRegion: true,
-                label: pick(lblSosCountdown, c.curLang),
+                label: pick(c.sosPractice ? lblPracticeBanner : lblSosCountdown,
+                    c.curLang),
                 onTap: c.confirmSosNow,
                 excludeSemantics: true,
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: c.confirmSosNow,
+                  // Long press is always the real SOS, even during practice.
+                  onLongPress: c.sosPractice ? c.triggerSOS : c.confirmSosNow,
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       const Icon(Icons.warning_amber_rounded,
                           color: Colors.white, size: 76),
                       const SizedBox(height: 16),
+                      if (c.sosPractice) ...[
+                        Text(
+                          pick(lblPracticeBanner, c.curLang),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 24,
+                              fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
                       Text(
                         pick(lblTapToSendSos, c.curLang),
                         textAlign: TextAlign.center,
