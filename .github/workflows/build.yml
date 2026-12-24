@@ -1,0 +1,47 @@
+name: Test and build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Install Flutter
+        working-directory: .
+        run: |
+          git clone --depth 1 --branch 3.44.1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze lib test
+      - run: flutter test
+      - name: Build the test app
+        run: |
+          # The project limits are set for a small laptop; this machine has more memory.
+          mkdir -p ~/.gradle
+          echo 'org.gradle.jvmargs=-Xmx5G -XX:MaxMetaspaceSize=1G' > ~/.gradle/gradle.properties
+          flutter build apk --debug --target-platform android-arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: khutwa-test-app
+          path: app/build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 14

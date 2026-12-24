@@ -278,14 +278,29 @@ bool _matchesKeyword(String text, String keyword) {
 bool _hasAny(String text, List<String>? words) =>
     words != null && words.any((w) => _matchesKeyword(text, w));
 
+/// Like [_hasAny], but short answers must be whole words. Otherwise "send it now"
+/// would contain "no" and cancel an emergency alert.
+bool _hasAnswer(String text, List<String>? words) {
+  final tokens = _fold(text.toLowerCase()).split(RegExp(r'[^a-z0-9؀-ۿ]+'));
+  return words != null &&
+      words.any((w) {
+        final short = w.length <= 2 ||
+            (w.length <= 4 && RegExp(r'^[a-z]+$').hasMatch(w));
+        return short ? tokens.contains(_fold(w)) : _matchesKeyword(text, w);
+      });
+}
+
 /// True if [text] is an affirmative ("yes/send/ok") answer in [lang].
-bool isAffirmative(String text, String lang) => _hasAny(text, _affirmative[lang]);
+bool isAffirmative(String text, String lang) =>
+    _hasAnswer(text, _affirmative[lang]);
 
 /// True if [text] is a negative ("no/stop/cancel") answer in [lang].
-bool isNegative(String text, String lang) => _hasAny(text, _negative[lang]);
+bool isNegative(String text, String lang) =>
+    _hasAnswer(text, _negative[lang]);
 
 /// True if [text] asks to cancel/abort the current guided dialog.
-bool isCancel(String text, String lang) => _hasAny(text, _cancelWords[lang]);
+bool isCancel(String text, String lang) =>
+    _hasAnswer(text, _cancelWords[lang]);
 
 /// Extract a phone number from a spoken [text]: keeps literal digits and maps
 /// spoken digit-words (zero..nine) in [lang]. Preserves a leading '+' if the

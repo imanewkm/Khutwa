@@ -164,4 +164,25 @@ void main() {
       expect(parseSpokenDigits('appelle deux quatre', 'fr'), '24');
     });
   });
+
+  group('yes/no answers during an emergency', () {
+    test('"now" and similar words are not heard as "no"', () {
+      for (final s in ['yes send it now', 'send now', 'you know yes']) {
+        expect(isNegative(s, 'en'), isFalse, reason: s);
+        expect(isAffirmative(s, 'en'), isTrue, reason: s);
+      }
+      expect(isNegative('الان ارسل', 'ar'), isFalse);
+      expect(isAffirmative('it is broken', 'en'), isFalse);
+    });
+
+    test('real answers still work', () {
+      expect(isNegative('no', 'en'), isTrue);
+      expect(isNegative("No, don't send it", 'en'), isTrue);
+      expect(isNegative('non merci', 'fr'), isTrue);
+      expect(isNegative('لا', 'ar'), isTrue);
+      expect(isCancel('ألغي التنبيه', 'ar'), isTrue);
+      expect(isAffirmative('oui', 'fr'), isTrue);
+      expect(isAffirmative('نعم', 'ar'), isTrue);
+    });
+  });
 }
