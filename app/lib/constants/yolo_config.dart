@@ -15,8 +15,11 @@ const double kNmsIoU = 0.45;
 /// Default confidence threshold (sensitivity 2 / normal).
 const double kDefaultConf = 0.5;
 
-/// Minimum seconds between spoken detection announcements (cooldown).
+/// Minimum seconds between two warnings about obstacles that aren't near.
 const double kDetectionCooldownSec = 2.0;
+
+/// Seconds without a working detection before the user is told.
+const int kDetectionLostSec = 6;
 
 /// Minimum milliseconds between inference attempts. Inference runs on a worker
 /// isolate and drops frames while busy, so this is a light cap, not the limiter.
@@ -172,6 +175,32 @@ double distanceFromBoxArea(
   final area = kClassFrontalArea[label];
   if (area == null || areaRatio <= 0) return -1;
   return math.sqrt(kCameraAreaConst * area / areaRatio);
+}
+
+/// Distance tier for an obstacle, from its box in the upright image.
+///
+/// [distanceFromBoxArea] can't be right for something larger than the picture: only
+/// a part of it is visible, so stairs or a bus would never count as very close.
+/// These rules correct that:
+/// - its base is out of view at the bottom: at most about 2 m away;
+/// - it also fills a third of the image, or fills most of it: very close.
+///
+/// The limits are estimates, to be checked with a real phone. You walk on a
+/// crosswalk, so it never asks the user to stop.
+String obstacleTier(
+    String label, double x1, double y1, double x2, double y2) {
+  final est = distanceFromBoxArea(label, x1, y1, x2, y2);
+  var tier = est > 0
+      ? distanceTierFromMeters(est)
+      : estimateDistance(x1, y1, x2, y2, 1, 1);
+  final area = (x2 - x1) * (y2 - y1);
+  final baseHidden = y2 > 0.97;
+  if (area > 0.6 || (baseHidden && area > 0.33)) {
+    tier = 'very_close';
+  } else if (baseHidden && distanceRankIndex(tier) > 1 && area > 0.03) {
+    tier = 'close';
+  }
+  return label == 'crosswalk' && tier == 'very_close' ? 'close' : tier;
 }
 
 /// Position estimation from x-center (port of _estimate_position).

@@ -12,6 +12,7 @@ import '../constants/depth_config.dart';
 import '../constants/yolo_config.dart';
 import '../models/detection.dart';
 import 'quant.dart';
+import 'traffic_light.dart';
 import 'yuv_convert.dart';
 
 /// GPU delegate is OFF by default: on some devices it hard-crashes (native,
@@ -26,7 +27,7 @@ const bool kUseGpuDelegate = false;
 /// decode, NMS) never blocks the UI / STT / TTS event loop.
 ///
 /// Pipeline (per frame):
-///   CameraImage(YUV420) → RGB → letterbox to 320×320 → Float32List[1,320,320,3]
+///   CameraImage(YUV420) → upright RGB → letterbox to 320×320 → Float32List[1,320,320,3]
 ///   → interpreter.run → decode [1,28,N] (or [1,N,28]) → conf filter
 ///   → target-class filter → NMS(IoU 0.45) → RawBox (normalized to frame)
 class DetectorService {
@@ -35,6 +36,7 @@ class DetectorService {
   ReceivePort? _fromWorker;
   StreamSubscription? _sub;
   Completer<_ResultMsg>? _pending;
+  int _frameId = 0;
   bool _busy = false;
   bool _ready = false;
 
@@ -61,7 +63,8 @@ class DetectorService {
   /// Spawn the worker isolate and load the model there. Safe to call when the
   /// asset is missing — the app keeps working without detection.
   Future<void> init() async {
-    if (_isolate != null) return;
+    if (_ready) return;
+    if (_isolate != null) dispose(); // a failed start: try again
     final fromWorker = ReceivePort();
     _fromWorker = fromWorker;
     final ready = Completer<void>();
@@ -83,6 +86,7 @@ class DetectorService {
         }
         if (!ready.isCompleted) ready.complete();
       } else if (msg is _ResultMsg) {
+        if (msg.id != _frameId) return; // an answer that came after the timeout
         lastRawCount = msg.rawCount;
         lastMaxConf = msg.maxConf;
         lastDepthRaw = msg.depthRaw;
@@ -126,15 +130,17 @@ class DetectorService {
     _ready = false;
   }
 
-  /// Run detection on one frame. Returns post-NMS boxes (normalized to the
-  /// original frame), or an empty list if the model is absent or a frame is
-  /// already in flight (frames are dropped while busy).
-  Future<List<RawBox>> detect(CameraImage image,
-      {required double confThreshold,
+  /// Run detection on one frame, turned clockwise by [rotation] degrees so that it
+  /// is upright. Returns post-NMS boxes (normalized to the upright frame), or null
+  /// when the frame was not analysed: no model, still busy, or an error. Null never
+  /// means that the way is clear.
+  Future<List<RawBox>?> detect(CameraImage image,
+      {required int rotation,
+      required double confThreshold,
       double? genericConf,
       bool runDepth = true}) async {
-    if (!_ready || _busy || _workerPort == null) return const [];
-    if (image.planes.length < 3) return const [];
+    if (!_ready || _busy || _workerPort == null) return null;
+    if (image.planes.length < 3) return null;
     _busy = true;
     framesProcessed++;
     try {
@@ -144,6 +150,8 @@ class DetectorService {
       final completer = Completer<_ResultMsg>();
       _pending = completer;
       _workerPort!.send(_FrameMsg(
+        id: ++_frameId,
+        rotation: rotation,
         width: image.width,
         height: image.height,
         yBytes: p0.bytes,
@@ -159,13 +167,13 @@ class DetectorService {
       final result = await completer.future
           .timeout(const Duration(seconds: 2), onTimeout: () {
         _pending = null;
-        return const _ResultMsg([], 0, 0);
+        return const _ResultMsg.failed(0);
       });
-      return result.boxes;
+      return result.failed ? null : result.boxes;
     } catch (e) {
       // ignore: avoid_print
       print('[Detector] error: $e');
-      return const [];
+      return null;
     } finally {
       _busy = false;
     }
@@ -196,6 +204,8 @@ class _ReadyMsg {
 }
 
 class _FrameMsg {
+  final int id;
+  final int rotation;
   final int width, height;
   final Uint8List yBytes, uBytes, vBytes;
   final int yRowStride, uvRowStride, uvPixelStride;
@@ -203,6 +213,8 @@ class _FrameMsg {
   final double genericConf;
   final bool runDepth;
   _FrameMsg({
+    required this.id,
+    required this.rotation,
     required this.width,
     required this.height,
     required this.yBytes,
@@ -218,12 +230,21 @@ class _FrameMsg {
 }
 
 class _ResultMsg {
+  final int id;
   final List<RawBox> boxes;
   final int rawCount;
   final double maxConf;
   final double depthRaw;
-  const _ResultMsg(this.boxes, this.rawCount, this.maxConf,
-      [this.depthRaw = 0]);
+  final bool failed;
+  const _ResultMsg(this.id, this.boxes, this.rawCount, this.maxConf,
+      [this.depthRaw = 0])
+      : failed = false;
+  const _ResultMsg.failed(this.id)
+      : boxes = const [],
+        rawCount = 0,
+        maxConf = 0,
+        depthRaw = 0,
+        failed = true;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -309,7 +330,7 @@ void _detectorEntry(_InitMsg init) {
         init.mainPort.send(_processFrame(interpreter, outShape, buffers, di,
             depthOutShape, depthBuffers, msg, quant));
       } catch (_) {
-        init.mainPort.send(const _ResultMsg([], 0, 0));
+        init.mainPort.send(_ResultMsg.failed(msg.id));
       }
     }
   });
@@ -327,13 +348,16 @@ _ResultMsg _processFrame(
   final rgb = _yuv420ToImage(m);
 
   // Letterbox (aspect-preserving) into a square kInputSize canvas.
-  final scale = kInputSize / math.max(m.width, m.height);
-  final contentW = (m.width * scale).round();
-  final contentH = (m.height * scale).round();
+  final scale = kInputSize / math.max(rgb.width, rgb.height);
+  final contentW = (rgb.width * scale).round();
+  final contentH = (rgb.height * scale).round();
   final padX = ((kInputSize - contentW) / 2).floor();
   final padY = ((kInputSize - contentH) / 2).floor();
 
-  final resized = img.copyResize(rgb, width: contentW, height: contentH);
+  final resized = img.copyResize(rgb,
+      width: contentW,
+      height: contentH,
+      interpolation: img.Interpolation.linear);
   final canvas = img.Image(width: kInputSize, height: kInputSize);
   img.fill(canvas, color: img.ColorRgb8(114, 114, 114)); // YOLO gray padding
   img.compositeImage(canvas, resized, dstX: padX, dstY: padY);
@@ -370,6 +394,7 @@ _ResultMsg _processFrame(
   final result = _decode(
     buf,
     outShape,
+    m.id,
     m.conf,
     m.genericConf,
     padX: padX,
@@ -385,7 +410,7 @@ _ResultMsg _processFrame(
   // Classify traffic-light colour from the original RGB frame.
   for (final b in result.boxes) {
     if (b.classId == kTrafficLightClassId) {
-      b.lightState = _classifyTrafficLight(rgb, b);
+      b.lightState = trafficLightColour(rgb, b.x1, b.y1, b.x2, b.y2);
     }
   }
 
@@ -394,7 +419,7 @@ _ResultMsg _processFrame(
   if (depthInterp != null && depthBuf != null && result.boxes.isNotEmpty) {
     depthRaw = _runDepth(depthInterp, depthOutShape, depthBuf, rgb, result.boxes);
   }
-  return _ResultMsg(result.boxes, result.rawCount, result.maxConf, depthRaw);
+  return _ResultMsg(m.id, result.boxes, result.rawCount, result.maxConf, depthRaw);
 }
 
 /// Run the monocular depth model on [rgb], then sample each box centre and set
@@ -487,49 +512,10 @@ class _DepthMap {
   }
 }
 
-/// Heuristic red/green/yellow classification of a traffic-light box by sampling
-/// the brightest coloured pixels inside it. Returns null when unsure. This is a
-/// colour heuristic, not a trained classifier — it favours staying silent over
-/// announcing a wrong state.
-String? _classifyTrafficLight(img.Image rgb, RawBox b) {
-  final w = rgb.width, h = rgb.height;
-  final x1 = (b.x1 * w).floor().clamp(0, w - 1);
-  final y1 = (b.y1 * h).floor().clamp(0, h - 1);
-  final x2 = (b.x2 * w).ceil().clamp(0, w - 1);
-  final y2 = (b.y2 * h).ceil().clamp(0, h - 1);
-  if (x2 <= x1 || y2 <= y1) return null;
-
-  final stepX = ((x2 - x1) / 24).ceil().clamp(1, 1 << 20);
-  final stepY = ((y2 - y1) / 24).ceil().clamp(1, 1 << 20);
-
-  int red = 0, green = 0, yellow = 0, bright = 0;
-  for (int y = y1; y <= y2; y += stepY) {
-    for (int x = x1; x <= x2; x += stepX) {
-      final p = rgb.getPixel(x, y);
-      final r = p.r.toInt(), g = p.g.toInt(), bl = p.b.toInt();
-      final mx = r > g ? (r > bl ? r : bl) : (g > bl ? g : bl);
-      if (mx < 90) continue; // skip the dark housing
-      bright++;
-      if (r > 110 && r > g + 40 && r > bl + 30) {
-        red++;
-      } else if (g > 100 && g > r + 10 && g > bl + 20) {
-        green++;
-      } else if (r > 120 && g > 110 && bl < 110 && (r - g).abs() < 70) {
-        yellow++;
-      }
-    }
-  }
-
-  if (bright < 4) return null;
-  if (red >= 3 && red >= green && red >= yellow) return 'red';
-  if (green >= 3 && green > red && green >= yellow) return 'green';
-  if (yellow >= 3 && yellow > red && yellow > green) return 'yellow';
-  return null;
-}
-
 _ResultMsg _decode(
   _Buffers buf,
   List<int> outShape,
+  int id,
   double confThreshold,
   double genericConf, {
   required int padX,
@@ -625,7 +611,7 @@ _ResultMsg _decode(
   }
 
   final kept = _filterUncertain(_nms(boxes, kNmsIoU));
-  return _ResultMsg(kept, kept.length, maxConf);
+  return _ResultMsg(id, kept, kept.length, maxConf);
 }
 
 /// Drop uncertain boxes that overlap a confident one — the named detection
@@ -763,10 +749,12 @@ img.Image _yuv420ToImage(_FrameMsg m) {
     yRowStride: m.yRowStride,
     uvRowStride: m.uvRowStride,
     uvPixelStride: m.uvPixelStride,
+    rotation: m.rotation,
   );
+  final sideways = m.rotation % 180 != 0;
   return img.Image.fromBytes(
-    width: m.width,
-    height: m.height,
+    width: sideways ? m.height : m.width,
+    height: sideways ? m.width : m.height,
     bytes: rgb.buffer,
     numChannels: 3,
     order: img.ChannelOrder.rgb,

@@ -141,7 +141,7 @@ Map<String, String> buildGroupedSpoken(
   };
 }
 
-/// Traffic-light state announcement (red/green/yellow). Heuristic colour only.
+/// Traffic-light state announcement. Never green: see trafficLightColour.
 Map<String, String> buildTrafficLightSpoken(String state) {
   switch (state) {
     case 'red':
@@ -149,12 +149,6 @@ Map<String, String> buildTrafficLightSpoken(String state) {
         'Feu rouge. Veuillez attendre, ne traversez pas.',
         'Red light. Please wait, do not cross.',
         'إشارة حمراء. انتظر من فضلك، لا تعبر.',
-      );
-    case 'green':
-      return _m(
-        'Feu vert détecté. Vérifiez avant de traverser.',
-        'Green light detected. Check before you cross.',
-        'رُصدت إشارة خضراء. تأكد قبل العبور.',
       );
     default: // yellow
       return _m(
@@ -262,6 +256,18 @@ final Map<String, String> msgOpenCameraToSee = _m(
   'افتح الكاميرا حتى أتمكن من الرؤية.',
 );
 
+final Map<String, String> msgDetectionLost = _m(
+  "Attention : la détection d'obstacles ne fonctionne pas. Ne comptez pas sur moi. Arrêtez puis rouvrez la caméra.",
+  'Caution: obstacle detection is not working. Do not rely on me. Stop the camera, then open it again.',
+  'تنبيه: كشف العوائق لا يعمل. لا تعتمد علي. أغلق الكاميرا ثم افتحها من جديد.',
+);
+final Map<String, String> msgDetectionBack = _m(
+  "La détection d'obstacles fonctionne à nouveau.",
+  'Obstacle detection is working again.',
+  'عاد كشف العوائق للعمل.',
+);
+final Map<String, String> lblDetectionLost =
+    _m('Détection en panne', 'Not detecting', 'الكشف متوقف');
 final Map<String, String> msgNothingSeen = _m(
   "Je ne détecte rien en ce moment, mais je peux manquer un obstacle. Restez prudent.",
   "I don't detect anything right now, but I can miss obstacles. Stay careful.",

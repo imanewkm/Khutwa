@@ -37,6 +37,30 @@ void main() {
       expect(rgb.length, 2 * 2 * 3);
     });
 
+    test('turns a sideways camera frame upright', () {
+      // A 4x2 frame of grey levels, as the sensor sends it.
+      List<int> turned(int rotation) {
+        final rgb = yuv420ToRgbBytes(
+          width: 4,
+          height: 2,
+          yBytes: Uint8List.fromList([1, 2, 3, 4, 5, 6, 7, 8]),
+          uBytes: Uint8List.fromList([128, 128]),
+          vBytes: Uint8List.fromList([128, 128]),
+          yRowStride: 4,
+          uvRowStride: 2,
+          uvPixelStride: 1,
+          rotation: rotation,
+        );
+        return [for (var i = 0; i < rgb.length; i += 3) rgb[i]];
+      }
+
+      expect(turned(0), [1, 2, 3, 4, 5, 6, 7, 8]);
+      // Clockwise: the left column, read upwards, becomes the top row.
+      expect(turned(90), [5, 1, 6, 2, 7, 3, 8, 4]);
+      expect(turned(180), [8, 7, 6, 5, 4, 3, 2, 1]);
+      expect(turned(270), [4, 8, 3, 7, 2, 6, 1, 5]);
+    });
+
     test('neutral chroma → grayscale equal to luma', () {
       expect(firstPixel(128, 128, 128), [128, 128, 128]);
       expect(firstPixel(255, 128, 128), [255, 255, 255]); // white

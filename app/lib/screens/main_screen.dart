@@ -122,7 +122,12 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
             ),
             const SizedBox(width: 12),
             Flexible(
-              child: _OneLine(_t(c.cameraOn ? lblCameraOn : lblCameraOff),
+              child: _OneLine(
+                  _t(c.detectionLost
+                      ? lblDetectionLost
+                      : c.cameraOn
+                          ? lblCameraOn
+                          : lblCameraOff),
                   size: 18, weight: FontWeight.w400),
             ),
           ],

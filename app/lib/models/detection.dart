@@ -35,7 +35,7 @@ class RawBox {
   final double confidence;
   final double x1, y1, x2, y2; // normalized [0,1]
 
-  /// Traffic-light colour state ('red' | 'green' | 'yellow') for classId 16,
+  /// Traffic-light colour state ('red' | 'yellow') for classId 16,
   /// else null. Filled in by the detector after decoding (see classifier).
   String? lightState;
 

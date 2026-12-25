@@ -12,6 +12,9 @@ class TtsService {
   bool get isSpeaking => _speaking;
   bool _speaking = false;
 
+  /// Counts sentences, so one that was interrupted can't end the next one's turn.
+  int _turn = 0;
+
   // Diagnostics (surfaced in the debug HUD).
   String engine = '-';
   bool langAvailable = true;
@@ -111,6 +114,7 @@ class TtsService {
   Future<void> speak(String text) async {
     if (text.trim().isEmpty) return;
     await init();
+    final turn = ++_turn;
     _speaking = true;
     try {
       await _tts.stop();
@@ -118,7 +122,7 @@ class TtsService {
     } catch (_) {
       // ignore — treat as finished
     } finally {
-      _speaking = false;
+      if (turn == _turn) _speaking = false;
     }
   }
 

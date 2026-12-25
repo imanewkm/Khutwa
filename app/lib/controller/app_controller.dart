@@ -22,6 +22,7 @@ import '../services/call_service.dart';
 import '../services/depth_service.dart';
 import '../services/detector_service.dart';
 import '../services/gps_service.dart';
+import '../services/hazard_tracker.dart';
 import '../services/ocr_service.dart';
 import '../services/settings_service.dart';
 import '../services/sms_service.dart';
@@ -130,9 +131,17 @@ class AppController extends ChangeNotifier {
   DateTime _lastAnnounce = DateTime.fromMillisecondsSinceEpoch(0);
   /// Inference gap in ms; raised on low battery / power-save (see _checkBattery).
   int _throttleMs = kInferenceThrottleMs;
-  Map<String, List<String>> _lastScene = {};
-  final List<Detection> _queue = [];
+  final HazardTracker _tracker = HazardTracker();
   bool _announcing = false;
+
+  /// Changes when warnings are cancelled, so a running announcement loop stops.
+  int _announceRun = 0;
+
+  /// True when the camera is on but frames are not being analysed.
+  bool detectionLost = false;
+  bool _paused = false;
+  DateTime _lastDetection = DateTime.fromMillisecondsSinceEpoch(0);
+  Timer? _detectionWatchT;
   int _lastGpsWarningMs = 0;
   /// Consecutive failed STT attempts; drives the listen-retry back-off so a
   /// recognizer that keeps returning nothing doesn't replay its start beep on a
@@ -142,8 +151,6 @@ class AppController extends ChangeNotifier {
   /// OS start tone can't fire faster than [_kMinListenGapMs].
   DateTime _lastListenStart = DateTime.fromMillisecondsSinceEpoch(0);
   static const int _kMinListenGapMs = 1500;
-  String? _lastLightState;
-  DateTime _lastLightAnnounce = DateTime.fromMillisecondsSinceEpoch(0);
 
   String _label(AppState s) =>
       stateLabels[s.name]?[curLang] ?? stateLabels[s.name]?['fr'] ?? '';
@@ -470,6 +477,7 @@ class AppController extends ChangeNotifier {
       return;
     }
     try {
+      await detector.init(); // tries again if the model failed to load
       final cams = await availableCameras();
       if (cams.isEmpty) {
         await _speakThenListen(t(curLang, 'camera_error'));
@@ -489,11 +497,14 @@ class AppController extends ChangeNotifier {
       await controller.startImageStream(_onFrame);
       cameraController = controller;
       cameraOn = true;
+      _watchDetection();
       await WakelockPlus.enable();
       await _startForegroundService();
       notifyListeners();
       _haptic(_Sfx.activate);
-      await _speakThenListen(t(curLang, 'camera_on'));
+      await _speakThenListen(detectionLost
+          ? pick(msgDetectionLost, curLang)
+          : t(curLang, 'camera_on'));
     } catch (e) {
       cameraOn = false;
       cameraController = null;
@@ -511,13 +522,48 @@ class AppController extends ChangeNotifier {
     } catch (_) {}
     cameraController = null;
     cameraOn = false;
-    boxesNotifier.value = const [];
-    _lastScene = {};
+    _stopWatchingDetection();
     await WakelockPlus.disable();
     await _stopForegroundService();
     notifyListeners();
     _haptic(_Sfx.stop);
     await _speakThenListen(t(curLang, 'camera_off'));
+  }
+
+  // ── Is detection really working? ────────────────────────────────────────────
+  /// Silence must never be mistaken for a clear path: if no frame is analysed for
+  /// a few seconds, whatever the cause, say so.
+  void _watchDetection() {
+    _lastDetection = DateTime.now();
+    detectionLost = !detector.isLoaded;
+    _detectionWatchT?.cancel();
+    _detectionWatchT = Timer.periodic(
+        const Duration(seconds: 2), (_) => checkDetection(DateTime.now()));
+  }
+
+  void _stopWatchingDetection() {
+    _detectionWatchT?.cancel();
+    _detectionWatchT = null;
+    detectionLost = false;
+    boxesNotifier.value = const [];
+    _cancelWarnings();
+  }
+
+  @visibleForTesting
+  Future<void> checkDetection(DateTime now) async {
+    // While an SOS runs, only wait: its messages matter more.
+    if (!cameraOn || _paused || _sosActive || sosConfirming) return;
+    final lost = now.difference(_lastDetection).inSeconds >= kDetectionLostSec;
+    if (lost == detectionLost || (detectionLost && !detector.isLoaded)) return;
+    detectionLost = lost;
+    if (lost) {
+      boxesNotifier.value = const [];
+      _cancelWarnings();
+      _haptic(_Sfx.danger);
+    }
+    notifyListeners();
+    await _speakThenListen(
+        pick(lost ? msgDetectionLost : msgDetectionBack, curLang));
   }
 
   void _onFrame(CameraImage image) async {
@@ -542,9 +588,12 @@ class AppController extends ChangeNotifier {
       // metres (set inside the isolate when a depth model is loaded) > the area
       // heuristic. The monocular pass runs in-isolate per [settings.depthEnabled].
       final boxes = await detector.detect(image,
+          rotation: cameraController?.description.sensorOrientation ?? 90,
           confThreshold: conf,
           genericConf: generic,
           runDepth: settings.depthEnabled);
+      if (boxes == null || !cameraOn) return; // this frame was not analysed
+      _lastDetection = DateTime.now();
       // A native depth provider (ARCore via SharedCamera / ARKit) overrides the
       // monocular estimate where it returns a valid (> 0) reading; otherwise the
       // monocular value (or the heuristic) stands.
@@ -560,8 +609,7 @@ class AppController extends ChangeNotifier {
         }
       }
       boxesNotifier.value = boxes; // repaints only the overlay
-      _processTrafficLights(boxes, now);
-      _processScene(boxes, now);
+      processBoxes(boxes, DateTime.now());
     } catch (_) {
       // Drop this frame; the next one will try again.
     }
@@ -573,131 +621,91 @@ class AppController extends ChangeNotifier {
   String _distanceTier(RawBox b) {
     final m = b.distanceMeters;
     if (m != null && m > 0) return distanceTierFromMeters(m);
-    final est = distanceFromBoxArea(b.label, b.x1, b.y1, b.x2, b.y2);
-    if (est > 0) return distanceTierFromMeters(est);
-    return estimateDistance(b.x1, b.y1, b.x2, b.y2, 1, 1);
+    return obstacleTier(b.label, b.x1, b.y1, b.x2, b.y2);
   }
 
-  // ── Traffic-light state (street crossing) ───────────────────────────────────
-  /// Announce the colour of the most confident traffic light. Speaks on state
-  /// change immediately, and re-reminds at most once per (2× cooldown) so a red
-  /// light keeps warning without spamming.
-  void _processTrafficLights(List<RawBox> boxes, DateTime now) {
-    RawBox? best;
+  // ── From boxes to warnings ──────────────────────────────────────────────────
+  @visibleForTesting
+  void processBoxes(List<RawBox> boxes, DateTime now) {
+    final closest = <String, Obstacle>{};
+    RawBox? light;
     for (final b in boxes) {
-      if (b.classId == kTrafficLightClassId && b.lightState != null) {
-        if (best == null || b.confidence > best.confidence) best = b;
+      // A red or yellow light has its own message.
+      if (b.lightState != null) {
+        if (light == null || b.confidence > light.confidence) light = b;
+        continue;
       }
-    }
-    if (best == null) {
-      _lastLightState = null;
-      return;
-    }
-    final state = best.lightState!;
-    final changed = state != _lastLightState;
-    final elapsed = now.difference(_lastLightAnnounce).inMilliseconds / 1000.0;
-    if (!changed && elapsed <= kDetectionCooldownSec * 2) return;
-    _lastLightState = state;
-    _lastLightAnnounce = now;
-    _enqueue(Detection(
-      label: 'traffic light',
-      distance: _distanceTier(best),
-      position: estimatePosition(best.x1, best.x2, 1),
-      confidence: best.confidence,
-      box: const Rect.fromLTRB(0, 0, 0, 0),
-      spoken: buildTrafficLightSpoken(state),
-    ));
-  }
-
-  // ── Scene processing (port of Camera._loop in app.py) ───────────────────────
-  void _processScene(List<RawBox> boxes, DateTime now) {
-    // Build scene: keep closest instance per label.
-    final scene = <String, List<String>>{};
-    for (final b in boxes) {
-      // Traffic lights are announced with their colour by _processTrafficLights.
-      if (b.label == 'traffic light') continue;
       final dist = _distanceTier(b);
       // Unnamed (low-confidence) detections are only worth a generic warning
       // when they're near; far uncertain boxes are too noisy to announce.
       if (b.uncertain && dist != 'very_close' && dist != 'close') continue;
       final label = b.uncertain ? 'object' : b.label;
-      final pos = estimatePosition(b.x1, b.x2, 1);
-      final existing = scene[label];
-      if (existing == null ||
-          distanceRankIndex(dist) < distanceRankIndex(existing[0])) {
-        scene[label] = [dist, pos];
-      }
-    }
-
-    final changed = !_sceneEquals(scene, _lastScene);
-    final elapsed = now.difference(_lastAnnounce).inMilliseconds / 1000.0;
-    if (!changed || elapsed <= kDetectionCooldownSec) return;
-    _lastAnnounce = now;
-    _lastScene = scene;
-    if (scene.isEmpty) return;
-
-    // Group by (distance, position).
-    final groups = <String, List<String>>{};
-    scene.forEach((label, dp) {
-      final k = '${dp[0]}|${dp[1]}';
-      groups.putIfAbsent(k, () => []).add(label);
-    });
-
-    final total = scene.length;
-    if (total > kManyObstaclesThreshold) {
-      // Announce the closest group as a summary.
-      for (final dist in distanceRank) {
-        var found = false;
-        for (final pos in const ['left', 'center', 'right']) {
-          final k = '$dist|$pos';
-          if (groups.containsKey(k)) {
-            _enqueue(Detection(
-              label: 'many',
-              distance: dist,
-              position: pos,
-              confidence: 1.0,
-              box: const Rect.fromLTRB(0, 0, 0, 0),
-              spoken: buildManySpoken(dist),
-            ));
-            found = true;
-            break;
-          }
-        }
-        if (found) break;
-      }
-    } else {
-      groups.forEach((k, labels) {
-        final parts = k.split('|');
-        final dist = parts[0];
-        final pos = parts[1];
-        final spoken = labels.length > 1
-            ? buildGroupedSpoken(labels, dist, pos)
-            : buildSpoken(labels[0], dist, pos);
-        _enqueue(Detection(
-          label: labels.join('+'),
+      final known = closest[label];
+      if (known == null ||
+          distanceRankIndex(dist) < distanceRankIndex(known.distance)) {
+        closest[label] = (
+          label: label,
           distance: dist,
-          position: pos,
+          position: estimatePosition(b.x1, b.x2, 1),
+        );
+      }
+    }
+    _tracker.update(closest.values, now, light: light?.lightState);
+    if (!_announcing) {
+      _announceWarnings();
+    } else if (_tracker.hasUrgent &&
+        hazard != null &&
+        hazard!.distance != 'very_close') {
+      _tts.stop(); // cut the current sentence: something is very close
+    }
+  }
+
+  // ── Announcing ──────────────────────────────────────────────────────────────
+  /// The most urgent thing to say now, or null.
+  Detection? _nextWarning() {
+    final now = DateTime.now();
+    Detection build(String label, String distance, String position,
+            Map<String, String> spoken) =>
+        Detection(
+          label: label,
+          distance: distance,
+          position: position,
           confidence: 1.0,
-          box: const Rect.fromLTRB(0, 0, 0, 0),
+          box: Rect.zero,
           spoken: spoken,
-        ));
-      });
+        );
+    if (!_tracker.hasUrgent) {
+      final light = _tracker.nextLight(now);
+      if (light != null) {
+        return build(
+            'traffic light', 'medium', 'center', buildTrafficLightSpoken(light));
+      }
+      final sinceLast = now.difference(_lastAnnounce).inMilliseconds / 1000;
+      if (!_tracker.hasNear &&
+          (_tts.isSpeaking || sinceLast < kDetectionCooldownSec)) {
+        return null;
+      }
     }
+    final group = _tracker.next();
+    if (group.isEmpty) return null;
+    final first = group.first;
+    return build(group.map((o) => o.label).join('+'), first.distance,
+        first.position, _describe(group));
   }
 
-  bool _sceneEquals(Map<String, List<String>> a, Map<String, List<String>> b) {
-    if (a.length != b.length) return false;
-    for (final e in a.entries) {
-      final o = b[e.key];
-      if (o == null || o[0] != e.value[0] || o[1] != e.value[1]) return false;
-    }
-    return true;
-  }
+  /// One sentence for obstacles at the same place, or a summary when many.
+  Map<String, String> _describe(List<Obstacle> group) =>
+      group.length > kManyObstaclesThreshold
+          ? buildManySpoken(group.first.distance)
+          : buildGroupedSpoken([for (final o in group) o.label],
+              group.first.distance, group.first.position);
 
-  // ── Detection announcement queue ────────────────────────────────────────────
-  void _enqueue(Detection d) {
-    _queue.add(d);
-    if (!_announcing) _drainQueue();
+  /// Stops the announcement loop and forgets what was seen.
+  void _cancelWarnings() {
+    _announceRun++;
+    _announcing = false;
+    _tracker.clear();
+    _clearHazard();
   }
 
   void _clearHazard() {
@@ -706,100 +714,65 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _drainQueue() async {
-    if (_sosActive || sosConfirming) {
-      _queue.clear();
-      _announcing = false;
-      _clearHazard();
-      return;
-    }
-    if (_queue.isEmpty) {
-      _announcing = false;
-      _clearHazard();
-      if (state != AppState.idle && !_tts.isSpeaking) {
-        await Future.delayed(const Duration(milliseconds: 600));
-        _startListening();
-      }
-      return;
-    }
+  /// Says warnings one after the other, choosing the most urgent each time.
+  Future<void> _announceWarnings() async {
+    if (_sosActive || sosConfirming) return;
+    var d = _nextWarning();
+    if (d == null) return;
+    final run = _announceRun;
     _announcing = true;
-    final d = _queue.removeAt(0);
-    hazard = d;
-    notifyListeners();
-    // Spatial earcon: stereo-panned by position, pitched by distance — conveys
-    // where/how close before the spoken sentence finishes.
-    if (settings.soundEffects) {
-      _spatial.cue(d.position, d.distance);
+    while (d != null) {
+      hazard = d;
+      notifyListeners();
+      // Spatial earcon: stereo-panned by position, pitched by distance, so the
+      // user knows where and how close before the sentence ends.
+      if (settings.soundEffects) _spatial.cue(d.position, d.distance);
+      // Near obstacles buzz first, so the user can react before the words.
+      _haptic(d.isNear ? _Sfx.danger : _Sfx.detection);
+      if (d.isNear) await Future.delayed(const Duration(milliseconds: 150));
+      if (run != _announceRun) return;
+      await _speak(d.spokenFor(curLang));
+      if (run != _announceRun) return;
+      _lastAnnounce = DateTime.now();
+      if (!_tracker.hasUrgent) {
+        await Future.delayed(const Duration(milliseconds: 500));
+        if (run != _announceRun) return;
+      }
+      d = _nextWarning();
     }
-    // Urgency tiers: a close/very-close hazard fires a strong, distinct buzz
-    // *before* the spoken sentence so the user reacts to the cue immediately,
-    // not after a full sentence has finished playing.
-    if (d.isNear) {
-      _haptic(_Sfx.danger);
-      await Future.delayed(const Duration(milliseconds: 150));
-    } else {
-      _haptic(_Sfx.detection);
+    _announcing = false;
+    _clearHazard();
+    if (state != AppState.idle && !_tts.isSpeaking) {
+      await Future.delayed(const Duration(milliseconds: 600));
+      _startListening();
     }
-    await _speak(d.spokenFor(curLang));
-    await Future.delayed(const Duration(milliseconds: 500));
-    _drainQueue();
   }
 
   // ── Describe scene ──────────────────────────────────────────────────────────
-  /// Describe what's *currently* in view, recomputed from the latest frame's
-  /// boxes (not the last enqueued announcement, which may already be stale).
+  /// Describe what is in view now.
   Future<void> describeScene() async {
     if (!cameraOn) {
       await _speakThenListen(pick(msgOpenCameraToSee, curLang));
       return;
     }
-    final boxes = boxesNotifier.value;
-    final scene = <String, List<String>>{};
-    for (final b in boxes) {
-      if (b.label == 'traffic light') continue;
-      final dist = _distanceTier(b);
-      if (b.uncertain && dist != 'very_close' && dist != 'close') continue;
-      final label = b.uncertain ? 'object' : b.label;
-      final pos = estimatePosition(b.x1, b.x2, 1);
-      final existing = scene[label];
-      if (existing == null ||
-          distanceRankIndex(dist) < distanceRankIndex(existing[0])) {
-        scene[label] = [dist, pos];
-      }
+    if (detectionLost) {
+      await _speakThenListen(pick(msgDetectionLost, curLang));
+      return;
     }
-    if (scene.isEmpty) {
+    final seen = _tracker.confirmed;
+    if (seen.isEmpty) {
       await _speakThenListen(pick(msgNothingSeen, curLang));
       return;
     }
-
-    final groups = <String, List<String>>{};
-    scene.forEach((label, dp) {
-      groups.putIfAbsent('${dp[0]}|${dp[1]}', () => []).add(label);
-    });
-
-    final sentences = <String>[];
-    if (scene.length > kManyObstaclesThreshold) {
-      for (final dist in distanceRank) {
-        var found = false;
-        for (final pos in const ['left', 'center', 'right']) {
-          if (groups.containsKey('$dist|$pos')) {
-            sentences.add(pick(buildManySpoken(dist), curLang));
-            found = true;
-            break;
-          }
-        }
-        if (found) break;
-      }
-    } else {
-      groups.forEach((k, labels) {
-        final parts = k.split('|');
-        final spoken = labels.length > 1
-            ? buildGroupedSpoken(labels, parts[0], parts[1])
-            : buildSpoken(labels[0], parts[0], parts[1]);
-        sentences.add(pick(spoken, curLang));
-      });
+    final groups = <String, List<Obstacle>>{};
+    for (final o in seen) {
+      final key = seen.length > kManyObstaclesThreshold
+          ? ''
+          : '${o.distance}|${o.position}';
+      groups.putIfAbsent(key, () => []).add(o);
     }
-    await _speakThenListen(sentences.join('. '));
+    await _speakThenListen(
+        [for (final g in groups.values) pick(_describe(g), curLang)].join(' '));
   }
 
   // ── Read Text (OCR) ─────────────────────────────────────────────────────────
@@ -813,6 +786,7 @@ class AppController extends ChangeNotifier {
     }
     await _speak(pick(msgReadingText, curLang));
     String text = '';
+    _paused = true;
     try {
       if (cam.value.isStreamingImages) {
         await cam.stopImageStream();
@@ -825,6 +799,8 @@ class AppController extends ChangeNotifier {
       try {
         await cam.startImageStream(_onFrame);
       } catch (_) {}
+      _paused = false;
+      _lastDetection = DateTime.now();
     }
     await _speakThenListen(text.isEmpty ? pick(msgNoText, curLang) : text);
   }
@@ -980,8 +956,7 @@ class AppController extends ChangeNotifier {
     sosPractice = practice;
     // The countdown is drawn on the main screen, so close anything above it.
     navigatorKey.currentState?.popUntil((r) => r.isFirst);
-    _queue.clear();
-    _announcing = false;
+    _cancelWarnings();
     // The countdown starts before the prompt: a stuck speech engine must not be
     // able to block the alert.
     _countdown.start(
@@ -1045,7 +1020,7 @@ class AppController extends ChangeNotifier {
     if (_sosSending) return;
     _sosSending = true;
     _sosActive = true;
-    _queue.clear();
+    _cancelWarnings();
     _sosResumeT?.cancel();
     _haptic(_Sfx.alert);
     try {
@@ -1392,8 +1367,7 @@ class AppController extends ChangeNotifier {
   void stopListeningToIdle({bool keepCamera = false}) {
     _stt.cancel();
     _tts.stop();
-    _queue.clear();
-    _announcing = false;
+    _cancelWarnings();
     _stopLocationSharing();
     _resetDialog();
     if (!keepCamera && cameraOn) {
@@ -1411,7 +1385,7 @@ class AppController extends ChangeNotifier {
     } catch (_) {}
     cameraController = null;
     cameraOn = false;
-    boxesNotifier.value = const [];
+    _stopWatchingDetection();
     await WakelockPlus.disable();
     await _stopForegroundService();
     notifyListeners();
@@ -1419,6 +1393,8 @@ class AppController extends ChangeNotifier {
 
   // ── Lifecycle ───────────────────────────────────────────────────────────────
   void onAppPause() {
+    _paused = true;
+    _cancelWarnings();
     _stt.cancel();
     _tts.stop();
     if (cameraOn) {
@@ -1439,6 +1415,8 @@ class AppController extends ChangeNotifier {
   }
 
   void onAppResume() {
+    _paused = false;
+    _lastDetection = DateTime.now();
     if (_hidden) {
       _hidden = false;
       _tts.stop();
@@ -1492,6 +1470,7 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _gpsMonitorT?.cancel();
+    _detectionWatchT?.cancel();
     _sosResumeT?.cancel();
     _countdown.stop();
     _sosCheckInT?.cancel();

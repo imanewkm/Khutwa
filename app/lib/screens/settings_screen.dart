@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../constants/labels.dart';
+import '../controller/app_controller.dart';
 import '../services/settings_service.dart';
 import '../theme.dart';
 import '../widgets/contacts_editor.dart';
@@ -130,13 +131,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     color: Brand.muted, fontSize: Brand.minText),
               ),
               const SizedBox(height: 8),
-              _toggle(pick(lblDepthDistance, lang), s.depthEnabled,
-                  (v) => setState(() => s.depthEnabled = v)),
-              Text(
-                pick(descDepth, lang),
-                style: const TextStyle(
-                    color: Brand.muted, fontSize: Brand.minText),
-              ),
+              // Only useful once a depth model is bundled.
+              if (AppController.instance.detector.isDepthLoaded) ...[
+                _toggle(pick(lblDepthDistance, lang), s.depthEnabled,
+                    (v) => setState(() => s.depthEnabled = v)),
+                Text(
+                  pick(descDepth, lang),
+                  style: const TextStyle(
+                      color: Brand.muted, fontSize: Brand.minText),
+                ),
+              ],
             ]),
             _group(pick(lblLocationServices, lang), [
               _toggle(pick(lblLocationSharing, lang), s.gpsEnabled,

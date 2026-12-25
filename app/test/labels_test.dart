@@ -44,7 +44,8 @@ void main() {
           buildGroupedSpoken(['car', 'person'], d, 'left'),
           buildManySpoken(d),
         ],
-        buildTrafficLightSpoken('green'),
+        buildTrafficLightSpoken('red'),
+        buildTrafficLightSpoken('yellow'),
         msgNothingSeen,
       ];
       const promises = [
@@ -81,7 +82,6 @@ void main() {
 
     test('traffic-light colour messages', () {
       expect(buildTrafficLightSpoken('red')['en'], contains('Red light'));
-      expect(buildTrafficLightSpoken('green')['en'], contains('Green light'));
       expect(buildTrafficLightSpoken('yellow')['en'], contains('Yellow light'));
     });
   });

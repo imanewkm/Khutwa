@@ -84,6 +84,22 @@ void main() {
     });
   });
 
+  group('obstacleTier', () {
+    test('every obstacle in the way can say stop, however large', () {
+      for (final label in modelLabels.values) {
+        expect(obstacleTier(label, 0.05, 0.3, 0.95, 1),
+            label == 'crosswalk' ? 'close' : 'very_close',
+            reason: label);
+      }
+    });
+
+    test('a base hidden below the image means about 2 m or less', () {
+      expect(obstacleTier('bus', 0.3, 0.5, 0.7, 0.7), 'far');
+      expect(obstacleTier('stairs', 0.3, 0.7, 0.8, 1), 'close');
+      expect(obstacleTier('person', 0.45, 0.4, 0.5, 0.5), 'far');
+    });
+  });
+
   group('position from x-center', () {
     test('left / center / right', () {
       expect(estimatePosition(0.0, 0.2, 1), 'left'); // center 0.10

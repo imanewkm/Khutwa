@@ -21,7 +21,8 @@ loud, and can alert emergency contacts. It works in French, English and Arabic.
   change settings by speaking.
 - **Emergency alert (SOS):** triggered by voice, a long press, or three presses of
   volume-down while the app is open.
-- **Text reading and traffic lights:** reads printed text and light colours.
+- **Text reading and traffic lights:** reads printed text, and warns about red and
+  yellow lights. It never announces green, because a mistake would be dangerous.
 - **Accessibility:** TalkBack support, high contrast, large buttons, vibration.
 
 ![Four Khutwa screens: listening, stairs ahead, sending an SOS, and listening in Arabic](brand/screens.png)
@@ -63,6 +64,9 @@ texting or calling anyone. A real trigger during practice starts a real alert.
 - On 1,437 validation images the model reached 0.61 precision, 0.51 recall and
   0.53 mAP50. Recall is 0.89 for crosswalks but only 0.28 for people and 0.29 for
   curbs. Improving this is the next priority.
+- Distance is estimated from the size and place of the obstacle in the image. It has
+  not been calibrated on real phones yet.
+- If detection stops working, the app says so within about ten seconds.
 - Detection runs on the phone. The contact map needs internet, and speech
   recognition may too, depending on the phone.
 - Detection and listening stop when the app leaves the screen. The app says so.
